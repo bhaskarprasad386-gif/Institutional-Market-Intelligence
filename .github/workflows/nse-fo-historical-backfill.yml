@@ -106,6 +106,8 @@ jobs:
             git commit -m "data: rebuild compact NSE rollover history [skip ci]"
             git push
           fi
+      - name: Build compact positional sector research snapshot
+        run: python scripts/nse/build_positional_sector.py
       - uses: actions/setup-node@v4
         with:
           node-version: 22
