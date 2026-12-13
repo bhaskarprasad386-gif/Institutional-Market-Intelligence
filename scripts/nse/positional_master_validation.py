@@ -28,9 +28,15 @@ def build(report,min_observations=30,min_dates=30):
                 reasons.append("MISSING_SECTOR_HISTORY")
             if "PCR" in name and not coverage.get("option_sessions"):reasons.append("MISSING_OPTIONS_HISTORY")
             for label in SPLITS:
+                matched=report.get("chronological_data_coverage",{}).get(label)
+                if matched is not None:
+                    if group in ("sector_variants","migration_variants") and not matched.get("sector_signal_sessions"):
+                        reasons.append(label.upper()+"_NO_MATCHED_SECTOR_SIGNAL_DATES")
+                    if "PCR" in name and not matched.get("joint_options_sector_signal_sessions"):
+                        reasons.append(label.upper()+"_NO_JOINT_OPTIONS_SECTOR_SIGNAL_DATES")
                 x=splits[label].get(group,{}).get(name,{})
                 n=x.get("n",0); dates=x.get("signal_dates",0)
-                if not isinstance(n,int) or not isinstance(dates,int) or not 0<=dates<=n:
+                if not isinstance(n,int) or isinstance(n,bool) or not isinstance(dates,int) or isinstance(dates,bool) or not 0<=dates<=n:
                     reasons.append(label.upper()+"_INVALID_COUNTS");continue
                 details[label]={k:x.get(k) for k in ("n","signal_dates","net3","net10","net15","mae3","early_favorable_pct","adverse3_pct","unresolved_outcomes")}
                 if n<min_observations or dates<min_dates:
@@ -45,4 +51,5 @@ def build(report,min_observations=30,min_dates=30):
     return dict(status="MASTER_CONFLUENCE_NOT_CERTIFIED",production_certified=False,
         minimum_observations_per_split=min_observations,minimum_signal_dates_per_split=min_dates,
         data_gaps=missing,model_count=len(out),screen_pass_count=sum(x["status"]=="EVIDENCE_SCREEN_ONLY" for x in out.values()),
+        chronological_data_coverage=report.get("chronological_data_coverage",{}),
         models=out,limitations="Previously inspected archive; distinct signal dates still share market dependence. Close-only fill proxy. No causal comparison, tuning, model ranking or fresh prospective validation. Sample floors are diagnostic policy, not calibrated statistical power.")
