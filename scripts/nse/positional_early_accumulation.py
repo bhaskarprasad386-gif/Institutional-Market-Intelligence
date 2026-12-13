@@ -67,7 +67,7 @@ def rotation_context(symbol,features,membership,universe,min_market=30,min_peers
         phase="LEADING"
     return dict(phase=phase,relative5=rel,previous_relative5=old,relative20=rel20,
         acceleration=accel,breadth=breadth,delivery_breadth=participation,
-        stock_relative5=features[s]["ret5"]-peer5,peer_count=len(cohort)),"OK"
+        stock_relative5=features[symbol]["ret5"]-peer5,peer_count=len(cohort)),"OK"
 
 def pcr_context(option):
     """Matched archive snapshot only; unsigned positioning hypothesis."""
