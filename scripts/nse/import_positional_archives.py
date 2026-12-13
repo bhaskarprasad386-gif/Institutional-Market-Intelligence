@@ -160,32 +160,34 @@ def parse_cash(payload, day):
     return rows
 
 
-def supplement_cash(existing, incoming, digest):
-    """Only fill missing OHLC from identical stock/date/close observations.
-    Do not replace price, volume or delivery history or valid existing OHLC.
-    A mismatch is retained as a conflict, never reconciled by guessing.
+def supplement_cash(existing, incoming, digest, missing_symbols=()):
+    """Stage exact-match OHLC updates; reject the entire session on conflict.
+    Raw import may also restore absent EQ rows for verified same-day F&O
+    symbols. Existing price, volume and delivery fields are never overwritten.
     """
-    if existing.get("marketDate")!=incoming.get("marketDate"):
+    day=existing.get("marketDate")
+    if not day or day!=incoming.get("marketDate"):
         raise ValueError("Supplement date mismatch")
     def keyed(rows):
         result={}
         for row in rows:
             key=(row.get("symbol"),row.get("series"),row.get("tradeDate"))
-            if None in key or key in result:raise ValueError("Invalid duplicate identity")
-            result[key]=row
+            if not key[0] or key[1]!="EQ" or key[2]!=day or key in result:
+                raise ValueError("Invalid duplicate or mismatched cash identity")
+            result[key]=dict(row)
         return result
+    def complete(r):
+        vals=[r.get(k) for k in ("openPrice","highPrice","lowPrice","closePrice")]
+        return all(type(v) in (int,float) and math.isfinite(v) and v>0 for v in vals) and vals[2]<=min(vals[0],vals[3])<=max(vals[0],vals[3])<=vals[1]
     original=keyed(existing["rows"])
     source=keyed(incoming["rows"])
     filled=conflicts=0
     for key,row in original.items():
         other=source.get(key)
         if other is None:continue
-        if not isinstance(row.get("closePrice"),(int,float)) or row["closePrice"]!=other.get("closePrice"):
+        if type(row.get("closePrice")) not in (int,float) or row["closePrice"]!=other.get("closePrice"):
             conflicts+=1
             continue
-        def complete(r):
-            vals=[r.get(k) for k in ("openPrice","highPrice","lowPrice","closePrice")]
-            return all(isinstance(v,(int,float)) and math.isfinite(v) and v>0 for v in vals) and vals[2]<=min(vals[0],vals[3])<=max(vals[0],vals[3])<=vals[1]
         if complete(row):
             if complete(other) and any(row[k]!=other[k] for k in ("openPrice","highPrice","lowPrice")):conflicts+=1
             continue
@@ -197,7 +199,18 @@ def supplement_cash(existing, incoming, digest):
         row["ohlcStatus"]="AVAILABLE"
         row["ohlcSupplementSha256"]=digest
         filled+=1
-    return filled,conflicts
+    if conflicts:return 0,conflicts
+    wanted=set(missing_symbols)
+    for key,row in source.items():
+        if key in original or key[0] not in wanted or not complete(row):continue
+        row["ohlcStatus"]="AVAILABLE"
+        row["ohlcSupplementSha256"]=digest
+        original[key]=row
+        filled+=1
+    if filled:
+        existing["rows"]=list(original.values())
+        existing["rowCount"]=len(original)
+    return filled,0
 
 
 def archive_day(path,kind):
@@ -263,7 +276,14 @@ def ingest(source, root, supplement_ohlc=False):
                     if kind=="cash" and supplement_ohlc:
                         payload,digest=read_csv(path)
                         existing=json.loads(dest.read_text())
-                        filled,conflicts=supplement_cash(existing,dict(marketDate=day,rows=parser(payload,day)),digest)
+                        fo_path=root/"nse-fo-history"/(day+".json")
+                        symbols=set()
+                        if fo_path.exists():
+                            if fo_path.is_symlink():raise ValueError("Futures session symlink unsupported")
+                            fo=json.loads(fo_path.read_text())
+                            if fo.get("marketDate")!=day:raise ValueError("Futures date mismatch")
+                            symbols={row["symbol"] for row in fo["rows"] if row.get("tradeDate")==day and row.get("instrumentType") in ("STF","FUTSTK")}
+                        filled,conflicts=supplement_cash(existing,dict(marketDate=day,rows=parser(payload,day)),digest,symbols)
                         stats["supplemented_ohlc_rows"]+=filled
                         stats["supplement_conflicts"]+=conflicts
                         if filled:
