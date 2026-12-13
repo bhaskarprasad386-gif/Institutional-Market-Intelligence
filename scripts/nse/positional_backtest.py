@@ -18,6 +18,7 @@ try:
     from .positional_early_accumulation import run as early_accumulation_research
     from .positional_master_validation import build as master_validation
     from .positional_portfolio import simulate as portfolio_simulate
+    from .positional_portfolio_stress import stress as portfolio_stress
     from .positional_sector_rollover import profiles as rollover_profiles,aggregate as aggregate_rollover,summarize as summarize_rollover
     from .positional_rollover_confluence import overlay as rollover_overlay
     from .positional_adjusted_comparison import compare as compare_adjusted
@@ -43,6 +44,7 @@ except ImportError:
     from positional_early_accumulation import run as early_accumulation_research
     from positional_master_validation import build as master_validation
     from positional_portfolio import simulate as portfolio_simulate
+    from positional_portfolio_stress import stress as portfolio_stress
     from positional_sector_rollover import profiles as rollover_profiles,aggregate as aggregate_rollover,summarize as summarize_rollover
     from positional_rollover_confluence import overlay as rollover_overlay
     from positional_adjusted_comparison import compare as compare_adjusted
@@ -366,6 +368,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
     report["structure_research"] = "Exploratory 60-session prior pivot geometry. Close-only levels are proxies. Next-close entry-zone diagnostics are descriptive, not executable fills. Separate OHLC geometry simulation uses frozen signal-day invalidation and resistance."
     report["regime_research"] = "Exploratory ablations of early positioning, using point-in-time futures-stock breadth (not NSE index). Previously inspected holdout is not fresh independent validation for these variants."
     report["portfolio_research"]={}
+    report["portfolio_cost_sensitivity"]={}
     portfolio_variants=VARIANTS+RANK_VARIANTS
     discontinuities={(e["symbol"],e["date"]) for e in report["archive_integrity"]["events"]}
     for label,(start,end) in zip(("development","validation","holdout"), splits):
@@ -489,6 +492,12 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             str(h):portfolio_simulate(days[start:end],cash[start:end],portfolio_signals[v],
                 memberships=sector_days,actions=accepted_actions,discontinuities=discontinuities,
                 holding=h,cost_pct=cost_pct,stop_pct=stop_pct,target_pct=target_pct)
+            for h in (10,15)} for v in portfolio_variants}
+        report["portfolio_cost_sensitivity"][label]={v:{
+            str(h):portfolio_stress(days[start:end],cash[start:end],portfolio_signals[v],
+                report["portfolio_research"][label][v][str(h)],base_cost=cost_pct,
+                memberships=sector_days,actions=accepted_actions,discontinuities=discontinuities,
+                holding=h,stop_pct=stop_pct,target_pct=target_pct)
             for h in (10,15)} for v in portfolio_variants}
         leadlag_splits[label]=sector_outcomes
         sector_rollover_splits[label]=summarize_rollover(sector_rollover_outcomes)
