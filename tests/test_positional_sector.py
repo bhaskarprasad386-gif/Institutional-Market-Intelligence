@@ -13,7 +13,8 @@ def make_history():
         cash.append(row)
     for i in range(6):
         fo.append({s:dict(oi=1000+i*10,oi_pct=100*((1000+i*10)/(990+i*10)-1),
-                          expiry_set=("2026-12-29","2027-01-25"),near_delta=10,deferred_delta=0,basis=1)
+                          expiry_set=("2026-12-29","2027-01-25"),near_delta=10,deferred_delta=0,basis=1,
+                          contract_oi={"2026-12-29":dict(oi=800+i*10,delta=10,lot=100),"2027-01-25":dict(oi=200,delta=0,lot=100)})
                    for s in syms})
     return cash,fo,{s:("A" if i<6 else "B" if i<22 else "C") for i,s in enumerate(syms)}
 
@@ -84,3 +85,12 @@ class SectorRotationTests(unittest.TestCase):
         self.assertEqual(rotation_watch(dict(x,phase="LEADING")),"LEADER_ACCELERATING")
         self.assertEqual(rotation_watch(dict(x,phase="LEADING",acceleration=-1)),"LEADER_FADING")
         self.assertEqual(rotation_watch(dict(x,breadth5=.2)),"NO_CLEAR_ROTATION")
+
+    def test_lot_changes_withhold_oi_but_preserve_price_strength(self):
+        cash,fo,m=make_history()
+        for symbol in ("S0","S1","S2","S3"):
+            fo[-1][symbol]["contract_oi"]["2026-12-29"]["lot"]=200
+        sectors,features=snapshot(m,cash,fo)
+        self.assertEqual(sectors["A"]["confirmation"],"INSUFFICIENT_DATA")
+        self.assertNotIn("oi5",features["S0"])
+        self.assertIn("returns",features["S0"])
