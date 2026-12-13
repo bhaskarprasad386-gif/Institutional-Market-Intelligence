@@ -13,11 +13,13 @@ from urllib.parse import urlparse
 from xml.etree import ElementTree as ET
 try:
     from .positional_catalysts import summarize,time
+    from .positional_earnings_extract import collect as collect_earnings
     from .positional_public_broker import collect as collect_public_broker
     from .positional_sector_confluence import combine
     from .positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
 except ImportError:
     from positional_catalysts import summarize,time
+    from positional_earnings_extract import collect as collect_earnings
     from positional_public_broker import collect as collect_public_broker
     from positional_sector_confluence import combine
     from positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
@@ -32,31 +34,48 @@ class NoRedirect(HTTPRedirectHandler):
 
 def fetch(url,token=None):
     if urlparse(url).scheme!="https": raise ValueError("HTTPS required")
-    headers={"User-Agent":"InstitutionalMarketResearch/1.0","Accept":"application/json, application/rss+xml, application/xml"}
+    headers={"User-Agent":"InstitutionalMarketResearch/1.0","Accept":"application/json, application/rss+xml, application/xml, text/html"}
     if token: headers["Authorization"]="Bearer "+token
     with build_opener(NoRedirect()).open(Request(url,headers=headers),timeout=15) as response:
         data=response.read(2_000_001)
     if len(data)>2_000_000: raise ValueError("Feed too large")
     return data
 
-def parse_rss(raw,source,aliases,now):
+def parse_rss(raw,source,aliases,now,diagnostics=None):
     if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper(): raise ValueError("Unsupported XML declaration")
     tree=ET.fromstring(raw)
     if tree.tag!="rss": raise ValueError("Expected RSS")
     rows=[]
-    for item in tree.findall("./channel/item"):
+    items=tree.findall("./channel/item")
+    counts={"items":len(items),"invalid_time":0,"invalid_link":0,"unmapped_or_ambiguous":0}
+    for item in items:
         title=" ".join((item.findtext("title") or "").split())
         link=(item.findtext("link") or "").strip()
         try: published=parsedate_to_datetime(item.findtext("pubDate") or "")
-        except (TypeError,ValueError): continue
-        if published.tzinfo is None or published>time(now): continue
+        except (TypeError,ValueError):
+            counts["invalid_time"]+=1
+            continue
+        if published.tzinfo is None or published>time(now):
+            counts["invalid_time"]+=1
+            continue
         u=urlparse(link)
-        if u.scheme!="https" or not u.hostname or not (u.hostname=="nseindia.com" or u.hostname.endswith(".nseindia.com") or u.hostname=="nseindia.in" or u.hostname.endswith(".nseindia.in")): continue
+        if u.scheme!="https" or not u.hostname or not (u.hostname=="nseindia.com" or u.hostname.endswith(".nseindia.com") or u.hostname=="nseindia.in" or u.hostname.endswith(".nseindia.in")):
+            counts["invalid_link"]+=1
+            continue
         # Require unambiguous full company name (not a short ticker substring).
         found={sym for name,sym in aliases.items() if re.search(r"(?<!\w)"+re.escape(name)+r"(?!\w)",title.casefold())}
-        if len(found)!=1: continue
+        # Admit exact explicit symbol fields or a ticker prefix followed by a separator.
+        known=set(aliases.values())
+        explicit=(item.findtext("symbol") or "").strip().upper()
+        prefix=re.match(r"^([A-Za-z0-9&_-]+)\s*[:|–—]\s+",title)
+        if explicit in known:found.add(explicit)
+        if prefix and prefix.group(1).upper() in known:found.add(prefix.group(1).upper())
+        if len(found)!=1:
+            counts["unmapped_or_ambiguous"]+=1
+            continue
         rows.append(dict(symbol=found.pop(),source=source,source_url=link,
           published_at=published.isoformat(),observed_at=now,kind="DISCOVERY_ONLY"))
+    if diagnostics is not None:diagnostics.update(counts)
     return rows
 
 def build(root,now,fetcher=fetch,sector_file=None):
@@ -73,9 +92,10 @@ def build(root,now,fetcher=fetch,sector_file=None):
     statuses={}; discovery=[]
     for source,url in FEEDS.items():
         try:
-            rows=parse_rss(fetcher(url),source,aliases,now)
+            diagnostics={}
+            rows=parse_rss(fetcher(url),source,aliases,now,diagnostics)
             discovery.extend(rows)
-            statuses[source]={"status":"FETCHED","matched":len(rows)}
+            statuses[source]={"status":"FETCHED","matched":len(rows),**diagnostics}
         except Exception as exc:
             statuses[source]={"status":"UNAVAILABLE","error_type":type(exc).__name__}
     # Free discovery runs regardless of optional private facts configuration.
@@ -99,6 +119,8 @@ def build(root,now,fetcher=fetch,sector_file=None):
     result['fundamental_leaders']=summarize_leading(leading,membership,now)
     result['revision_momentum']=revision_momentum(revisions,membership,now)
     result['public_broker_news']=public
+    result['official_earnings_actuals']=collect_earnings(discovery,fetcher)
+    statuses['OFFICIAL_EARNINGS_EXTRACTION']={k:v for k,v in result['official_earnings_actuals'].items() if k in ('status','attempted','extracted','errors')}
     result.update(sources=statuses,membership_scope=scope,discovery_count=len(discovery),
         discovery=sorted(discovery,key=lambda r:time(r["published_at"]),reverse=True)[:50])
     sector_file=sector_file or root/"sector-rotation-latest.json"
