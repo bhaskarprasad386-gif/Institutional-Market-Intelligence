@@ -37,6 +37,42 @@
       "published_date": "2024-10-18",
       "circular": "NSE/FAOP/64621",
       "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP64621.pdf"
+    },
+    {
+      "symbol": "WIPRO",
+      "ex_date": "2024-12-03",
+      "kind": "BONUS",
+      "factor": 2,
+      "published_date": "2024-12-02",
+      "circular": "NSE/FAOP/65352",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP65352.pdf"
+    },
+    {
+      "symbol": "NMDC",
+      "ex_date": "2024-12-27",
+      "kind": "BONUS",
+      "factor": 3,
+      "published_date": "2024-12-26",
+      "circular": "NSE/FAOP/65815",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP65815.pdf"
+    },
+    {
+      "symbol": "SHRIRAMFIN",
+      "ex_date": "2025-01-10",
+      "kind": "SPLIT",
+      "factor": 5,
+      "published_date": "2024-12-24",
+      "circular": "NSE/FAOP/65774",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP65774.pdf"
+    },
+    {
+      "symbol": "IGL",
+      "ex_date": "2025-01-31",
+      "kind": "BONUS",
+      "factor": 2,
+      "published_date": "2025-01-22",
+      "circular": "NSE/FAOP/66244",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP66244.pdf"
     }
   ]
 }
