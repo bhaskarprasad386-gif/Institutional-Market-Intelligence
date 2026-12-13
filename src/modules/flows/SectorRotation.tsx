@@ -1,0 +1,63 @@
+import { useEffect, useState } from "react";
+
+type Sector = {
+  phase: string; confirmation: string; covered: number; members: number; symbols: string[];
+  relative: Record<string, number>; returns: Record<string, number>; acceleration: number;
+  relative5_rank: number; rank_improvement: number; acceleration_rank: number;
+  breadth5: number; outperform_breadth5: number; above20: number; dispersion5: number;
+  delivery_participation: number | null; oi_participation: number | null;
+  delivery_coverage: number; oi_coverage: number;
+};
+type Snapshot = {
+  status: string; market_date?: string; membership_mode?: string;
+  membership_timestamp?: string; mapped_fo_stocks?: number; eligible_market_stocks?: number;
+  sectors: Record<string, Sector>; limitations?: string;
+};
+const num = (x: number | null | undefined) => x == null || !Number.isFinite(x) ? "—" : x.toFixed(2);
+const signed = (x: number | null | undefined) => x == null || !Number.isFinite(x) ? "—" : (x > 0 ? "+" : "") + x.toFixed(2);
+const percentage = (x: number | null | undefined) => x == null || !Number.isFinite(x) ? "—" : (x * 100).toFixed(0) + "%";
+const phases = ["LEADING", "EMERGING", "WEAKENING", "LAGGING", "NEUTRAL"];
+const colors: Record<string,string> = { LEADING: "#16a34a", EMERGING: "#0891b2", WEAKENING: "#d97706", LAGGING: "#dc2626", NEUTRAL: "#64748b" };
+
+export default function SectorRotation() {
+  const [data, setData] = useState<Snapshot | null>(null);
+  const [status, setStatus] = useState("Loading sector research snapshot…");
+  const [phase, setPhase] = useState("ALL");
+  const [order, setOrder] = useState("acceleration");
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(import.meta.env.BASE_URL + "data/sector-rotation-latest.json", {signal: controller.signal, cache:"no-cache"})
+      .then(r => { if (!r.ok) throw new Error("Snapshot unavailable"); return r.json(); })
+      .then((v: Snapshot) => {
+        if (!v || typeof v.sectors !== "object" || v.sectors === null) throw new Error("Invalid snapshot");
+        setData(v); setStatus(v.status);
+      }).catch(() => { if (!controller.signal.aborted) setStatus("Sector snapshot unavailable. No signal inferred."); });
+    return () => controller.abort();
+  }, []);
+  const all = Object.entries(data?.sectors ?? {});
+  const rows = all.filter(([,x]) => phase === "ALL" || x.phase === phase)
+    .sort((a,b) => order === "strength" ? a[1].relative5_rank-b[1].relative5_rank :
+      order === "rank" ? b[1].rank_improvement-a[1].rank_improvement : b[1].acceleration-a[1].acceleration);
+  return <section className="panel">
+    <p className="eyebrow">POSITIONAL STOCK RESEARCH · EOD</p>
+    <h2>Sector Rotation Intelligence PRO</h2>
+    <p className="muted">Current leadership, emerging sectors and fading momentum. Stocks only; 10–15 session research horizon.</p>
+    <div className="notice" role="status">{status} · Market date: {data?.market_date ?? "—"}</div>
+    {data && <p className="muted">{data.membership_mode === "CURRENT_NIFTY50_STOCK_SUBSET_PREVIEW" ?
+      "PARTIAL PREVIEW: current NIFTY 50 stock membership only. Not the complete F&O sector universe or historical certification." :
+      data.membership_mode ?? "Membership unavailable"} · Membership: {data.membership_timestamp ?? "—"} · Mapped stocks: {data.mapped_fo_stocks ?? "—"} · Broad benchmark: {data.eligible_market_stocks ?? "—"} stocks.</p>}
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(125px,1fr))",gap:10,margin:"12px 0"}}>
+      {phases.map(p => <button type="button" key={p} onClick={() => setPhase(phase===p?"ALL":p)} aria-pressed={phase===p} style={{padding:12,border:`1px solid ${colors[p]}`,borderRadius:8,background:"transparent",color:"inherit",textAlign:"left"}}>
+        <span style={{color:colors[p],fontWeight:700}}>{p}</span><br/><strong style={{fontSize:24}}>{data ? all.filter(([,x])=>x.phase===p).length : "—"}</strong>
+      </button>)}
+    </div>
+    <div style={{display:"flex",gap:12,flexWrap:"wrap",margin:"12px 0"}}>
+      <label>Phase <select value={phase} onChange={e=>setPhase(e.target.value)}><option>ALL</option>{phases.map(p=><option key={p}>{p}</option>)}</select></label>
+      <label>Sort <select value={order} onChange={e=>setOrder(e.target.value)}><option value="acceleration">Emerging momentum</option><option value="strength">Current leadership</option><option value="rank">Rank improvement</option></select></label>
+    </div>
+    <div style={{overflowX:"auto"}}><table><thead><tr><th>Sector</th><th>Phase / evidence</th><th>RS rank</th><th>Rank Δ</th><th>3D RS</th><th>5D RS</th><th>10D RS</th><th>20D RS</th><th>Acceleration</th><th>5D breadth</th><th>Above SMA20</th><th>Delivery / coverage</th><th>OI / coverage</th><th>Stocks</th></tr></thead>
+      <tbody>{rows.map(([name,x])=><tr key={name}><td><strong>{name}</strong></td><td><strong style={{color:colors[x.phase]}}>{x.phase}</strong><br/><small>{x.confirmation}</small></td><td>{x.relative5_rank}</td><td>{signed(x.rank_improvement)}</td>{[3,5,10,20].map(h=><td key={h}>{signed(x.relative[String(h)])}</td>)}<td>{signed(x.acceleration)}</td><td>{percentage(x.breadth5)}</td><td>{percentage(x.above20)}</td><td>{percentage(x.delivery_participation)} / {percentage(x.delivery_coverage)}</td><td>{percentage(x.oi_participation)} / {percentage(x.oi_coverage)}</td><td><details><summary>{x.covered}/{x.members}</summary>{x.symbols.join(", ")}</details></td></tr>)}</tbody></table></div>
+    {rows.length===0 && <p className="muted">No sectors with adequate coverage for this view.</p>}
+    <p className="muted">RS and acceleration are percentage-point differences versus the eligible stock universe. Rank change compares the current and prior five-session windows using the same cohort. {data?.limitations ?? ""} Neither a phase label nor a supported status is a validated prediction or trade recommendation.</p>
+  </section>;
+}
