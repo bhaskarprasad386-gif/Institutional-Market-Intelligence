@@ -64,3 +64,16 @@ python scripts/nse/positional_private_backup.py --destination "$DEST" --verify-o
 ```
 
 The copy includes the raw, normalized, disclosure, candidate and report directories plus recovery checkpoints and any existing provider-access stop marker. A manifest is written only after the source and copied file inventories match. Missing, changed and extra inventoried files fail verification; never reuse an incomplete destination. A same-disk copy is not disaster recovery. Verify the independently restored copy with the same verify-only command, then run the offline inventory and backtest against its normalized archive. Do not overwrite the live workspace to test restoration. No external backup destination or automatic schedule is configured.
+
+## Daily synchronization and reviewed session continuity
+
+Use the refreshed local baseline checkout and repeat the offline-only recovery command. The merged index is rebuilt atomically before inventory; new baseline dates and privately recovered dates remain visible, and existing private session files are not overwritten. No automatic network download or provider unblock is implied.
+
+Prepare a reviewed calendar JSON containing `verified: true`, `complete_session_scope: true`, `segment: "NSE_EQUITY_FO"`, inclusive ISO dates `from` and `to`, ordered unique actual `sessions`, official HTTPS `source_url`, `source_sha256` and timezone-aware `reviewed_at`. The reviewer must account for exchange holidays and special sessions. The digest and review flags are attestations, not independent proof. Do not generate sessions from weekdays alone.
+
+```bash
+python scripts/nse/positional_calendar_integrity.py --root "$WORK/normalized" --calendar "$WORK/disclosures/reviewed-calendar.json" --output "$WORK/reports/calendar-continuity.json"
+python scripts/nse/positional_prospective.py --root "$WORK/normalized" --archive "$WORK/candidate-observations" --evaluate --calendar "$WORK/disclosures/reviewed-calendar.json" --output "$WORK/reports/candidate-outcomes.json" --authorize-storage
+```
+
+Calendar-gated evaluation fails before replacing its output on detected gaps or insufficient reviewed range. Without a calendar, prospective reports remain explicitly unreviewed for continuity. No calendar source file, persistent scheduler, or live workspace is installed by this repository change.
