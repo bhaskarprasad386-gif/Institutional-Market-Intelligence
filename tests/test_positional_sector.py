@@ -1,5 +1,5 @@
 import unittest
-from scripts.nse.positional_sector import snapshot, classify, stock_candidates, forward_outcome, summarize_outcomes
+from scripts.nse.positional_sector import snapshot, classify, stock_candidates, forward_outcome, summarize_outcomes, rotation_watch
 
 def make_history():
     syms=[f"S{i}" for i in range(40)]
@@ -77,3 +77,10 @@ class SectorRotationTests(unittest.TestCase):
         r=summarize_outcomes([dict(phase="EMERGING",date="2026-12-01",relative10=2,relative15=-1)])
         self.assertEqual(r["EMERGING"]["n"],1)
         self.assertEqual(r["EMERGING"]["outperform15_pct"],0)
+
+    def test_rotation_watch_not_directional_certification(self):
+        x=dict(phase="NEUTRAL",relative={5:2},acceleration=2,rank_improvement=3,breadth5=.8)
+        self.assertEqual(rotation_watch(x),"REACCELERATION_WATCH")
+        self.assertEqual(rotation_watch(dict(x,phase="LEADING")),"LEADER_ACCELERATING")
+        self.assertEqual(rotation_watch(dict(x,phase="LEADING",acceleration=-1)),"LEADER_FADING")
+        self.assertEqual(rotation_watch(dict(x,breadth5=.2)),"NO_CLEAR_ROTATION")
