@@ -28,7 +28,10 @@ function catalystAlignment(phase:string,c?:CatalystSector) {
 type LeadingLayer = {covered_stocks?:number;positive_stocks?:number;negative_stocks?:number;mixed_stocks?:number;status?:string;median_5d_pct?:number;source_count?:number};
 type RevisionMomentum = {recent_stocks:number;prior_stocks:number;recent_balance:number|null;prior_balance:number|null;acceleration:number|null};
 type LeadingSector = {mapped_stocks:number;layers:Record<string,LeadingLayer>};
-type CatalystSnapshot = {fundamental_leaders?:{sectors:Record<string,LeadingSector>;rejected:number;conflicting_disclosures:number};revision_momentum?:Record<string,RevisionMomentum>;asof:string;sectors:Record<string,CatalystSector>;sources:Record<string,{status:string;matched?:number;received?:number}>;discovery_count:number;discovery:{symbol:string;source:string;source_url:string;published_at:string}[]};
+type PublicBrokerNews = {status:string;matched:number;attribution:string;attribution_url:string;records:{publisher:string;source_url:string;seen_at:string;brokers:string[];symbols:string[]}[]};
+type SectorDerivatives = {status:string;members:number;pcr_covered:number;iv_covered:number;median_oi_pcr:number|null;median_pcr_change:number|null;median_volume_pcr:number|null;median_atm_iv_pct:number|null;median_skew_vol_points:number|null;median_term_slope_vol_points:number|null;call_wall_release_breadth:number|null};
+type DerivativesSnapshot = {status:string;market_date:string;membership_mode?:string;membership_timestamp?:string;eligible_stock_options:number;sectors:Record<string,SectorDerivatives>};
+type CatalystSnapshot = {public_broker_news?:PublicBrokerNews;fundamental_leaders?:{sectors:Record<string,LeadingSector>;rejected:number;conflicting_disclosures:number};revision_momentum?:Record<string,RevisionMomentum>;asof:string;sectors:Record<string,CatalystSector>;sources:Record<string,{status:string;matched?:number;received?:number}>;discovery_count:number;discovery:{symbol:string;source:string;source_url:string;published_at:string}[]};
 const phases = ["LEADING", "EMERGING", "WEAKENING", "LAGGING", "NEUTRAL"];
 const colors: Record<string,string> = { LEADING: "#16a34a", EMERGING: "#0891b2", WEAKENING: "#d97706", LAGGING: "#dc2626", NEUTRAL: "#64748b" };
 
@@ -37,6 +40,8 @@ export default function SectorRotation() {
   const [status, setStatus] = useState("Loading sector research snapshot…");
   const [catalysts,setCatalysts] = useState<CatalystSnapshot|null>(null);
   const [catalystStatus,setCatalystStatus] = useState("Loading catalyst evidence…");
+  const [derivatives,setDerivatives] = useState<DerivativesSnapshot|null>(null);
+  const [derivativeStatus,setDerivativeStatus] = useState("Loading derivative evidence…");
   const [phase, setPhase] = useState("ALL");
   const [order, setOrder] = useState("acceleration");
   useEffect(() => {
@@ -57,6 +62,15 @@ export default function SectorRotation() {
       .catch(()=>{if(!controller.signal.aborted)setCatalystStatus("Catalyst data unavailable; no directional inference.");});
     return ()=>controller.abort();
   },[]);
+  useEffect(() => {
+    const controller=new AbortController();
+    fetch("data/sector-options-latest.json",{signal:controller.signal,cache:"no-cache"})
+      .then(r=>{if(!r.ok) throw new Error("Unavailable");return r.json();})
+      .then((v:DerivativesSnapshot)=>{if(!v?.sectors) throw new Error("Invalid derivative snapshot");setDerivatives(v);setDerivativeStatus(v.status);})
+      .catch(()=>{if(!controller.signal.aborted)setDerivativeStatus("No sector options snapshot available");});
+    return ()=>controller.abort();
+  },[]);
+  const derivativesMatched=!!data&&!!derivatives&&data.market_date===derivatives.market_date&&data.membership_mode===derivatives.membership_mode&&data.membership_timestamp===derivatives.membership_timestamp;
   const all = Object.entries(data?.sectors ?? {});
   const rows = all.filter(([,x]) => phase === "ALL" || x.phase === phase)
     .sort((a,b) => order === "strength" ? a[1].relative5_rank-b[1].relative5_rank :
@@ -80,11 +94,21 @@ export default function SectorRotation() {
     </div>
     <div style={{overflowX:"auto"}}><table><thead><tr><th>Sector</th><th>Phase / evidence</th><th>RS rank</th><th>Rank Δ</th><th>3D RS</th><th>5D RS</th><th>10D RS</th><th>20D RS</th><th>Acceleration</th><th>5D breadth</th><th>Above SMA20</th><th>Delivery / coverage</th><th>OI / coverage</th><th>Fundamental catalysts</th><th>Stocks</th></tr></thead>
       <tbody>{rows.map(([name,x])=><tr key={name}><td><strong>{name}</strong></td><td><strong style={{color:colors[x.phase]}}>{x.phase}</strong><br/><small>{x.rotation_watch?.replace(/_/g," ") ?? "—"}</small><br/><small>{x.confirmation}</small></td><td>{x.relative5_rank}</td><td>{signed(x.rank_improvement)}</td>{[3,5,10,20].map(h=><td key={h}>{signed(x.relative[String(h)])}</td>)}<td>{signed(x.acceleration)}</td><td>{percentage(x.breadth5)}</td><td>{percentage(x.above20)}</td><td>{percentage(x.delivery_participation)} / {percentage(x.delivery_coverage)}</td><td>{percentage(x.oi_participation)} / {percentage(x.oi_coverage)}</td><td>{catalysts?.sectors[name] ? <><strong>{catalystAlignment(x.phase,catalysts.sectors[name])}</strong><br/><small>+{catalysts.sectors[name].positive_stocks} / −{catalysts.sectors[name].negative_stocks} · {catalysts.sectors[name].covered_stocks}/{catalysts.sectors[name].mapped_stocks} mapped</small></> : "NO VERIFIED EVIDENCE"}</td><td><details><summary>{x.covered}/{x.members}</summary>{x.symbols.join(", ")}</details></td></tr>)}</tbody></table></div>
+    <h3>Stock Options · Sector PCR & IV</h3>
+    <p className="muted">{derivativeStatus} · Market date: {derivatives?.market_date??"—"} · {derivativesMatched?"Matching sector cohort metadata":"No matching sector snapshot; values withheld."}</p>
+    {derivativesMatched&&<div style={{overflowX:"auto"}}><table><thead><tr><th>Sector</th><th>PCR coverage</th><th>Median OI PCR</th><th>PCR Δ</th><th>Volume PCR</th><th>IV coverage</th><th>ATM IV</th><th>IV skew</th><th>IV term slope</th><th>Call-wall release breadth</th></tr></thead><tbody>
+      {rows.map(([name])=>{const d=derivatives?.sectors[name];return <tr key={name}><td>{name}</td><td>{d?d.pcr_covered+"/"+d.members:"—"}</td><td>{signed(d?.median_oi_pcr)}</td><td>{signed(d?.median_pcr_change)}</td><td>{signed(d?.median_volume_pcr)}</td><td>{d?d.iv_covered+"/"+d.members:"—"}</td><td>{signed(d?.median_atm_iv_pct)}</td><td>{signed(d?.median_skew_vol_points)}</td><td>{signed(d?.median_term_slope_vol_points)}</td><td>{percentage(d?.call_wall_release_breadth)}</td></tr>;})}
+    </tbody></table></div>}
+    <p className="muted">Equal-stock median, unsigned PCR and model-estimated IV. No dealer-flow or direction inference.</p>
     <h3>Foreign Broker & Earnings Catalyst Watch</h3>
     <p className="muted">{catalystStatus} · Collected: {catalysts?.asof ?? "—"} · Current NIFTY50 stock subset. May contain disclosures after the EOD price snapshot; not included in historical rankings.</p>
     {catalysts && <><div style={{display:"flex",gap:12,flexWrap:"wrap"}}>{Object.entries(catalysts.sources).map(([k,v])=><span key={k}><strong>{k}</strong>: {v.status}{v.matched!==undefined ? " ("+v.matched+" matched)" : ""}</span>)}</div>
       {Object.entries(catalysts.sectors).map(([name,x])=><details key={name}><summary>{name}: {x.status.replace(/_/g," ")}</summary><div style={{overflowX:"auto"}}><table><thead><tr><th>Stock</th><th>Source / published</th><th>Metric / period</th><th>Previous → revised</th></tr></thead><tbody>{x.recent_events.map((e,i)=><tr key={i}><td>{e.symbol}</td><td><a href={e.source_url} target="_blank" rel="noreferrer">{e.source}</a><br/>{e.published_at}</td><td>{e.kind} · {e.metric} · {e.period}</td><td>{e.old} → {e.new} {e.unit}</td></tr>)}</tbody></table></div></details>)}
       <details><summary>Official filing discovery ({catalysts.discovery_count}) — not verified revisions</summary>{catalysts.discovery.map((e,i)=><p key={i}>{e.symbol} · {e.published_at} · <a href={e.source_url} target="_blank" rel="noreferrer">{e.source}</a></p>)}</details></>}
+    <h3>Free Public Foreign Broker Coverage</h3>
+    <p className="muted">News discovery, not verified research reports. GDELT seen time is not publication time. No directional vote is assigned.</p>
+    {catalysts?.public_broker_news ? <><p>{catalysts.public_broker_news.status} · {catalysts.public_broker_news.matched} matching links · Data: <a href="https://www.gdeltproject.org/" target="_blank" rel="noreferrer">The GDELT Project</a></p>
+      <div style={{overflowX:"auto"}}><table><thead><tr><th>Broker mentions</th><th>Matched stocks</th><th>Seen time</th><th>Original source</th></tr></thead><tbody>{catalysts.public_broker_news.records.map(r=><tr key={r.source_url}><td>{r.brokers.join(", ")}</td><td>{r.symbols.join(", ")||"Unmapped"}</td><td>{r.seen_at}</td><td><a href={r.source_url} target="_blank" rel="noreferrer">{r.publisher}</a></td></tr>)}</tbody></table></div></>:<p className="muted">Public broker discovery snapshot unavailable.</p>}
     <h3>Fundamental Leading Indicators</h3>
     <p className="muted">30-day verified disclosures; revision acceleration compares recent 10 days with the preceding 20 days. Coverage is not a measure of total fund flows.</p>
     {catalysts && <div style={{overflowX:"auto"}}><table><thead><tr><th>Sector</th><th>Evidence layer</th><th>Covered stocks</th><th>Positive / negative / mixed</th><th>Context</th></tr></thead><tbody>
