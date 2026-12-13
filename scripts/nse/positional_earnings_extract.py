@@ -100,12 +100,16 @@ def parse(raw,symbol,url,published_at,observed_at):
 
 def collect(discovery,fetcher,limit=8):
     out=[];seen=set();errors=defaultdict(int)
-    for r in sorted(discovery,key=lambda x:x["published_at"],reverse=True):
+    for r in sorted(discovery,key=lambda x:datetime.fromisoformat(x["published_at"].replace("Z","+00:00")),reverse=True):
         url=r["source_url"]
         if r["source"]!="NSE_FINANCIALS" or not official_link(url) or url in seen:continue
         if len(seen)>=limit:break
         seen.add(url)
-        try:out.append(parse(fetcher(url),r["symbol"],url,r["published_at"],r["observed_at"]))
+        try:
+            actual=parse(fetcher(url),r["symbol"],url,r["published_at"],r["observed_at"])
+            actual["publication_time_basis"]=r.get("publication_time_basis","UNSPECIFIED")
+            actual["availability_bound"]=r["observed_at"]
+            out.append(actual)
         except Exception as exc:errors[type(exc).__name__]+=1
     return dict(status="EXTRACTED_REVIEW_REQUIRED" if out else "NO_SUPPORTED_FILINGS",attempted=len(seen),
                 extracted=len(out),errors=dict(errors),records=out,
