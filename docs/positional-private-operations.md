@@ -49,3 +49,18 @@ python scripts/nse/positional_prospective.py --root "$WORK/normalized" --archive
 ```
 
 The normalized archive must contain every relevant later trading session; a stale index cannot produce valid matured outcomes. The ledger preserves first observations and rejects unmatched bundles. No scheduler is installed by these commands. Validate archive continuity, independent backups and restore before scheduling. Research results are not production certification.
+
+## Backup and restored-copy byte verification
+
+Stop **all** archive writers first, including the private master and prospective capture jobs. The backup utility also acquires the recovery lock. Use an owner-only destination parent on a separately approved backup filesystem, outside the repository and outside the live workspace.
+
+```bash
+umask 077
+BACKUP_PARENT="$HOME/positional-backups"
+mkdir -p -m 700 "$BACKUP_PARENT"
+DEST="$BACKUP_PARENT/backup-$(date -u +%Y%m%dT%H%M%SZ)"
+python scripts/nse/positional_private_backup.py --source "$WORK" --destination "$DEST" --authorize-storage
+python scripts/nse/positional_private_backup.py --destination "$DEST" --verify-only
+```
+
+The copy includes the raw, normalized, disclosure, candidate and report directories plus recovery checkpoints and any existing provider-access stop marker. A manifest is written only after the source and copied file inventories match. Missing, changed and extra inventoried files fail verification; never reuse an incomplete destination. A same-disk copy is not disaster recovery. Verify the independently restored copy with the same verify-only command, then run the offline inventory and backtest against its normalized archive. Do not overwrite the live workspace to test restoration. No external backup destination or automatic schedule is configured.
