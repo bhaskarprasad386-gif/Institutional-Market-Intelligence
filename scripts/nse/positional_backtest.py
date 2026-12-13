@@ -18,6 +18,7 @@ try:
     from .positional_accumulation import candidates as accumulation_candidates, VARIANTS as ACCUMULATION_VARIANTS
     from .build_fo_sector_membership import observed_memberships
     from .positional_sector_leadlag import report as sector_leadlag_report
+    from .positional_sector_persistence import persistence, summarize as summarize_persistence
     from .positional_sector_rank import rank_stocks, candidates as ranked_candidates, calibration, VARIANTS as RANK_VARIANTS
     from .positional_sector import snapshot as sector_snapshot, stock_candidates as sector_candidates, forward_outcome, summarize_outcomes, VARIANTS as SECTOR_VARIANTS
     from .positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
@@ -31,6 +32,7 @@ except ImportError:
     from positional_accumulation import candidates as accumulation_candidates, VARIANTS as ACCUMULATION_VARIANTS
     from build_fo_sector_membership import observed_memberships
     from positional_sector_leadlag import report as sector_leadlag_report
+    from positional_sector_persistence import persistence, summarize as summarize_persistence
     from positional_sector_rank import rank_stocks, candidates as ranked_candidates, calibration, VARIANTS as RANK_VARIANTS
     from positional_sector import snapshot as sector_snapshot, stock_candidates as sector_candidates, forward_outcome, summarize_outcomes, VARIANTS as SECTOR_VARIANTS
     from positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
@@ -332,6 +334,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             if days[i] in sector_days:
                 sectors,features=sector_snapshot(sector_days[days[i]],cash[max(0,i-25):i+1],futures[i-5:i+1])
                 rotations=list(sector_candidates(sectors,features))
+                persistent=persistence(sectors,features,cash[max(0,i-20):i+1])
                 ranking=rank_stocks(sectors,features,cash[max(0,i-60):i+1],option_days[i] or {},cost_pct)
                 ranked=list(ranked_candidates(ranking))
                 geometry.update({(s,v):g for s,v,g in ranked})
@@ -342,7 +345,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                     if a is None or b is None:
                         sector_censored+=1
                         continue
-                    sector_outcomes.append(dict(date=days[i],session=i,sector=name,phase=x["phase"],relative5=x["relative"][5],acceleration=x["acceleration"],
+                    sector_outcomes.append(dict(date=days[i],session=i,sector=name,phase=x["phase"],persistence_state=persistent.get(name,{}).get("state"),relative5=x["relative"][5],acceleration=x["acceleration"],
                         relative10=a["relative_return"],relative15=b["relative_return"]))
             for symbol,variant in base + extra + [(s,v) for s,v,_ in structures] + options + vol + accum + rotations + [(s,v) for s,v,_ in ranked]:
                 key=(symbol,variant)
@@ -402,6 +405,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 mean_net=mean(x["net_return"] for x in geometry_execution[v]) if geometry_execution[v] else None,
                 win_pct=100*mean(x["net_return"]>0 for x in geometry_execution[v]) if geometry_execution[v] else None) for v in STRUCTURE_VARIANTS + RANK_VARIANTS}}
     sector_report["leadlag_research"]=sector_leadlag_report(leadlag_splits)
+    sector_report["persistence_research"]={k:summarize_persistence(v) for k,v in leadlag_splits.items()}
     sector_report["probability_research"]=calibration([r for rows in leadlag_splits.values() for r in rows])
     report["sector_rotation_research"]=sector_report
     report["accumulation_research"]["coverage"]=dict(accumulation_coverage)
