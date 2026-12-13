@@ -72,3 +72,30 @@ class AdjustedComparisonTests(unittest.TestCase):
         a=report["splits"]["development"]["conditional_entry_arms"]["RAW_FEATURES"]
         self.assertGreater(a["completed"],0)
         self.assertLess(a["net15"],0)
+
+    def test_first_event_is_ordered_and_cost_independent(self):
+        days=[(date(2025,1,1)+timedelta(days=i)).isoformat() for i in range(16)]
+        x=outcome("A",days,[100,97,104]+[105]*13,{},.3)
+        self.assertEqual(x["first_event"],"ADVERSE_FIRST")
+        self.assertEqual(x["first_adverse_session"],1)
+        self.assertEqual(x["first_favorable_session"],2)
+        self.assertFalse(x["favorable_first_within3"])
+        y=outcome("A",days,[100,103,97]+[100]*13,{},.3)
+        self.assertEqual(y["first_event"],"FAVORABLE_FIRST")
+        self.assertTrue(y["favorable_first_within3"])
+    def test_first_rejection_counts(self):
+        from collections import Counter
+        c=Counter()
+        self.assertIsNone(eligibility([],None,.3,c))
+        self.assertEqual(c,{"MISSING_HISTORY_OR_POSITIONING":1})
+        rows=[{"close":100,"volume":100,"delivery":40}]*61
+        self.assertIsNone(eligibility(rows,{"oi_change5_pct":3,"oi_positive_days":4},.3,c))
+        self.assertEqual(c["DELIVERY_UNCONFIRMED"],1)
+    @patch("scripts.nse.positional_adjusted_comparison.futures_features",return_value=None)
+    def test_prefilter_counts_conserve_examined_population(self,ff):
+        days=[(date(2025,1,1)+timedelta(days=i)).isoformat() for i in range(180)]
+        report=compare(days,[{"A":{"close":100}} for _ in days],[{"A":{}} for _ in days],{},[])
+        for split in report["splits"].values():
+            c=split["prefilter_counts"]
+            self.assertEqual(c["examined"],c["oi_history_unavailable"])
+            self.assertEqual(split["conditional_entry_arms"]["ADJUSTED_FEATURES"]["observations"],[])
