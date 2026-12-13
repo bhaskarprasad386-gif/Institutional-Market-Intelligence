@@ -17,6 +17,7 @@ try:
     from .positional_public_broker import collect as collect_public_broker
     from .positional_sector_confluence import combine
     from .positional_stock_confluence import overlay
+    from .positional_rollover_options import overlay as rollover_options_overlay
     from .positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
 except ImportError:
     from positional_catalysts import summarize,time
@@ -24,6 +25,7 @@ except ImportError:
     from positional_public_broker import collect as collect_public_broker
     from positional_sector_confluence import combine
     from positional_stock_confluence import overlay
+    from positional_rollover_options import overlay as rollover_options_overlay
     from positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
 
 FEEDS={
@@ -185,6 +187,7 @@ def build(root,now,fetcher=fetch,sector_file=None):
     derivatives=json.loads(derivative_file.read_text()) if derivative_file.exists() else {}
     result["confluence"]=combine(sector,derivatives,result)
     result["stock_confluence"]=overlay(sector,derivatives,result)
+    result["rollover_options_confluence"]=rollover_options_overlay(sector,derivatives)
     return result
 
 if __name__=="__main__":
