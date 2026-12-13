@@ -43,6 +43,8 @@ jobs:
           cp public/data/sector-rotation-latest.json sector-rotation-latest.json
       - name: Generate explicit missing-options state without raw network download
         run: python scripts/nse/build_sector_derivatives.py --raw "$RUNNER_TEMP/no-raw-options.json"
+      - name: Check one reviewed official quarterly filing (read-only diagnostic)
+        run: python scripts/nse/positional_earnings_probe.py
       - name: Check public catalyst source availability (no broker credentials)
         run: |
           python scripts/nse/build_sector_catalysts.py
