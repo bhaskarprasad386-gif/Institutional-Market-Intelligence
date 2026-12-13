@@ -3,6 +3,7 @@
 import { chromium } from "playwright";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
+import * as XLSX from "xlsx";
 const day="2026-12-11",key="a".repeat(64),asof=day+"T13:00:00Z";
 const sector={market_date:day,membership_key:key,sectors:{TECH:{symbols:["TESTA","TESTB"]}}};
 const row=(symbol,status)=>({symbol,base_rank:1,status,reasons:status==="WATCH_ONLY"?["MISSING_OHLC"]:[],
@@ -57,6 +58,21 @@ try {
   await page.getByRole("button",{name:"Refresh verified snapshots"}).click();
   await page.getByText("Hash-matched research bundle",{exact:false}).waitFor();
   await page.getByRole("cell",{name:/TESTA/}).waitFor();
+  // Excel import must run through the real worker on the built app.
+  await page.setViewportSize({width:1280,height:800});
+  const eod=page.getByRole("button",{name:"Equity EOD Import",exact:true});
+  if(!await eod.isVisible())await page.getByRole("button",{name:/Workspace Menu/}).click();
+  await eod.click();
+  const input=page.locator('input[type="file"]').first();
+  for(const bookType of ["xlsx","biff8"]){
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["symbol","close"],["TESTWORKBOOK",100]]),"Data");
+    const bytes=XLSX.write(wb,{type:"buffer",bookType});
+    await input.setInputFiles({name:bookType==="biff8"?"sample.xls":"sample.xlsx",mimeType:"application/octet-stream",buffer:bytes});
+    await page.getByRole("cell",{name:"TESTWORKBOOK",exact:true}).waitFor();
+  }
+  await input.setInputFiles({name:"bad.csv",mimeType:"text/csv",buffer:Buffer.from("__proto__,close\nTEST,100\n")});
+  await page.getByText("Unsafe column header.",{exact:false}).waitFor();
   assert.deepEqual(errors,[]);
   console.log("PASS: synthetic desktop/mobile, filter, refresh, hash mismatch, blocked and missing bundle, prospective report");
 } finally {await browser.close();}
