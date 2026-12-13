@@ -320,8 +320,8 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 rotations=list(sector_candidates(sectors,features))
                 sector_evaluated+=bool(sectors)
                 for name,x in sectors.items():
-                    a=forward_outcome(x,features,cash[i+1],cash[i+11])
-                    b=forward_outcome(x,features,cash[i+1],cash[i+16])
+                    a=forward_outcome(x,features,cash[i+1],cash[i+11],cash[i+1:i+12])
+                    b=forward_outcome(x,features,cash[i+1],cash[i+16],cash[i+1:i+17])
                     if a is None or b is None:
                         sector_censored+=1
                         continue
