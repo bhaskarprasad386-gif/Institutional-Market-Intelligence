@@ -33,6 +33,15 @@ class PublicBrokerAndSectorDerivativesTests(unittest.TestCase):
         result=collect(lambda _:next(answers),{},NOW,pause=lambda _:None)
         self.assertEqual(result["status"],"PARTIAL_FALLBACK")
         self.assertEqual(result["attempt_errors"][0]["error_type"],"JSONDecodeError")
+    def test_rate_limit_never_triggers_second_query(self):
+        from urllib.error import HTTPError
+        calls=[]
+        def fetch(url):
+            calls.append(url)
+            raise HTTPError(url,429,"rate limited",{},None)
+        result=collect(fetch,{},NOW,pause=lambda _:self.fail("Unexpected retry"))
+        self.assertEqual(result["status"],"RATE_LIMITED")
+        self.assertEqual(len(calls),1)
     def test_sector_medians_and_missing_iv(self):
         sec={"IT":{"symbols":["A","B","C","D","E"]}}
         row=dict(oi_pcr=1.2,pcr_change=.1,volume_pcr=1.1,call_wall_shift_pct=1,
