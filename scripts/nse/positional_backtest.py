@@ -16,6 +16,7 @@ try:
     from .positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
     from .positional_exits import exit_paths, summarize_exits, exposure_diagnostic
     from .positional_accumulation import candidates as accumulation_candidates, VARIANTS as ACCUMULATION_VARIANTS
+    from .positional_sector_leadlag import report as sector_leadlag_report
     from .positional_sector import snapshot as sector_snapshot, stock_candidates as sector_candidates, forward_outcome, summarize_outcomes, VARIANTS as SECTOR_VARIANTS
     from .positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from .positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
@@ -26,6 +27,7 @@ except ImportError:
     from positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
     from positional_exits import exit_paths, summarize_exits, exposure_diagnostic
     from positional_accumulation import candidates as accumulation_candidates, VARIANTS as ACCUMULATION_VARIANTS
+    from positional_sector_leadlag import report as sector_leadlag_report
     from positional_sector import snapshot as sector_snapshot, stock_candidates as sector_candidates, forward_outcome, summarize_outcomes, VARIANTS as SECTOR_VARIANTS
     from positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
@@ -278,6 +280,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             "benchmark":"All eligible F&O stocks; equal-stock median",
             "mapped_stocks":len(current_map),"eligible_sectors":len(latest),
             "sectors":latest,"research_only":True}
+    leadlag_splits={}
     accumulation_coverage=defaultdict(int)
     report["accumulation_research"]={"scope":"Individual stock daily EOD; 10/15 session horizons",
         "sector_archived_sessions":len(sector_days),
@@ -325,7 +328,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                     if a is None or b is None:
                         sector_censored+=1
                         continue
-                    sector_outcomes.append(dict(date=days[i],sector=name,phase=x["phase"],
+                    sector_outcomes.append(dict(date=days[i],session=i,sector=name,phase=x["phase"],relative5=x["relative"][5],acceleration=x["acceleration"],
                         relative10=a["relative_return"],relative15=b["relative_return"]))
             for symbol,variant in base + extra + [(s,v) for s,v,_ in structures] + options + vol + accum + rotations:
                 key=(symbol,variant)
@@ -365,6 +368,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 result["exit_policies"]=exit_paths(closes,prior,cost_pct)
                 trades[variant].append(dict(symbol=symbol,signal_date=days[i],
                     entry_date=days[i+1],last_date=days[i+16],**result))
+        leadlag_splits[label]=sector_outcomes
         sector_report["historical_splits"][label]={"evaluated_sessions":sector_evaluated,"censored":sector_censored,"phase_outcomes":summarize_outcomes(sector_outcomes)}
         for v in all_variants:
             pooled[v].extend(trades[v])
@@ -383,6 +387,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 completed=len(geometry_execution[v]),
                 mean_net=mean(x["net_return"] for x in geometry_execution[v]) if geometry_execution[v] else None,
                 win_pct=100*mean(x["net_return"]>0 for x in geometry_execution[v]) if geometry_execution[v] else None) for v in STRUCTURE_VARIANTS}}
+    sector_report["leadlag_research"]=sector_leadlag_report(leadlag_splits)
     report["sector_rotation_research"]=sector_report
     report["accumulation_research"]["coverage"]=dict(accumulation_coverage)
     report["statistical_research"]=research_report(days,pooled,cost_pct)
