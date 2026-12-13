@@ -9,14 +9,16 @@ from pathlib import Path
 try:
     from .positional_backtest import cash_snapshot, futures_snapshot
     from .positional_sector import snapshot
+    from .positional_sector_rank import rank_stocks
 except ImportError:
     from positional_backtest import cash_snapshot, futures_snapshot
     from positional_sector import snapshot
+    from positional_sector_rank import rank_stocks
 
 
 def build(root):
     fo=root/"nse-fo-history"
-    items=sorted(json.loads((fo/"index.json").read_text())["dates"],key=lambda x:x["marketDate"])[-26:]
+    items=sorted(json.loads((fo/"index.json").read_text())["dates"],key=lambda x:x["marketDate"])[-61:]
     if len(items)<26:
         return dict(status="INSUFFICIENT_HISTORY",sectors={})
     days=[x["marketDate"] for x in items]
@@ -37,7 +39,7 @@ def build(root):
             if data["marketDate"]!=d:
                 raise ValueError("Cash date mismatch")
             cash.append(cash_snapshot(data["rows"],d,symbols))
-        if i>=20:
+        if i>=len(items)-6:
             data=json.loads((fo/item["path"]).read_text())
             if data["marketDate"]!=d:
                 raise ValueError("FO date mismatch")
@@ -68,13 +70,14 @@ def build(root):
             mode="CURRENT_NIFTY50_STOCK_SUBSET_PREVIEW"
             stamp=p.get("updatedAt")
             minimum=3
-    sectors,features=snapshot(membership,cash,futures,min_members=minimum)
+    sectors,features=snapshot(membership,cash[-26:],futures,min_members=minimum)
+    ranked=rank_stocks(sectors,features,cash)
     cohort_key=hashlib.sha256(json.dumps({k:x["symbols"] for k,x in sectors.items()},sort_keys=True,separators=(",",":")).encode()).hexdigest()
     return dict(status="RESEARCH_ONLY" if sectors else "INSUFFICIENT_COVERAGE",
         membership_key=cohort_key,
         market_date=day,membership_mode=mode,membership_timestamp=stamp,
         mapped_fo_stocks=len(symbols&set(membership)),universe_fo_stocks=len(symbols),unmapped_fo_stocks=sorted(symbols-set(membership)),eligible_market_stocks=len(features),
-        sectors=sectors,limitations="Equal-stock median, not index performance. Current membership preview covers only a subset. OI and delivery are not verified fund flows. Phase labels are uncalibrated hypotheses.")
+        sectors=sectors,stock_ranking=ranked,ranking_status="RESEARCH_ONLY" if ranked else "INSUFFICIENT_HISTORY",limitations="Equal-stock median, not index performance. Current membership preview covers only a subset. OI and delivery are not verified fund flows. Phase labels are uncalibrated hypotheses.")
 
 
 if __name__=="__main__":
