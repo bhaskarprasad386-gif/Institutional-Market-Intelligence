@@ -1,0 +1,229 @@
+"""Research-only positional signal validation from point-in-time NSE EOD archives.
+
+No orders, no intraday execution claims. Entry is next session cash close.
+Thresholds are hypotheses, not optimized or certified trading parameters.
+"""
+import argparse
+import json
+import math
+from collections import defaultdict
+from pathlib import Path
+from statistics import median, mean
+
+ROOT = Path("public/data")
+HORIZONS = (1, 3, 10, 15)
+VARIANTS = ("high_roll_high_cost", "early_positioning", "roll_positioning_confluence")
+
+
+def number(value):
+    try:
+        x = float(value)
+        return x if math.isfinite(x) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def change(now, prev):
+    return 100 * (now / prev - 1) if prev and prev > 0 else None
+
+
+def quartile(values):
+    values = sorted(values)
+    return values[math.ceil(len(values) * .75) - 1] if len(values) >= 5 else None
+
+
+def futures_snapshot(rows, day):
+    grouped = defaultdict(list)
+    for row in rows:
+        if row.get("tradeDate") == day and row.get("instrumentType") in ("STF", "FUTSTK"):
+            grouped[row["symbol"]].append(row)
+    result = {}
+    for symbol, raw in grouped.items():
+        a = sorted((r for r in raw if r.get("expiryDate", "") >= day), key=lambda r: r["expiryDate"])
+        if len(a) < 2 or len({r["expiryDate"] for r in a}) != len(a):
+            continue
+        oi = [number(r.get("openInterest")) for r in a]
+        delta = [number(r.get("changeOpenInterest")) for r in a]
+        vol = [number(r.get("volume")) for r in a]
+        price = [number(r.get("futuresClose")) for r in a]
+        spot = number(a[0].get("spotClose"))
+        if any(v is None for v in oi + delta + vol + price) or not spot or spot <= 0:
+            continue
+        if any(o < 0 or o-d < 0 for o, d in zip(oi, delta)) or any(v < 0 for v in vol) or any(v <= 0 for v in price):
+            continue
+        if oi[0] <= 0 or oi[1] <= 0 or sum(oi)-sum(delta) <= 0:
+            continue
+        result[symbol] = dict(expiry=a[0]["expiryDate"], oi=sum(oi),
+            oi_pct=100*sum(delta)/(sum(oi)-sum(delta)), near_delta=delta[0],
+            deferred_delta=sum(delta[1:]), volume=sum(vol),
+            roll=100*oi[1]/(oi[0]+oi[1]), full_roll=100*sum(oi[1:])/sum(oi),
+            cost=100*(price[1]/price[0]-1), basis=100*(price[0]/spot-1))
+    return result
+
+
+def cash_snapshot(rows, day, symbols):
+    out, duplicates = {}, set()
+    for row in rows:
+        s = row.get("symbol")
+        if s not in symbols or row.get("series") != "EQ" or row.get("tradeDate") != day:
+            continue
+        if s in out:
+            duplicates.add(s)
+        p = number(row.get("closePrice"))
+        if p is None or p <= 0:
+            continue
+        out[s] = dict(close=p, volume=number(row.get("tradedQuantity")),
+            delivery=number(row.get("deliveryQuantity")) if row.get("deliveryQuantityStatus") == "AVAILABLE" else None)
+    return {s: r for s, r in out.items() if s not in duplicates}
+
+
+def candidates(current, previous, cash, past):
+    """All input dates end at signal day; past excludes today's observations."""
+    rt = quartile([r["roll"] for r in current.values()])
+    ct = quartile([r["cost"] for r in current.values() if r["cost"] > 0])
+    for s, r in current.items():
+        if s not in cash:
+            continue
+        baseline = rt is not None and ct is not None and r["roll"] >= rt and r["cost"] >= ct
+        if baseline:
+            yield s, VARIANTS[0]
+        old = previous.get(s)
+        hist = [d.get(s) for d in past]
+        if old is None or old["expiry"] != r["expiry"] or len(hist) != 20 or any(x is None for x in hist):
+            continue
+        c = cash[s]
+        vols = [x["volume"] for x in hist]
+        deliveries = [x["delivery"] for x in hist]
+        if any(x is None or x <= 0 for x in vols+deliveries) or not c["volume"] or not c["delivery"]:
+            continue
+        p = c["close"]
+        prev = hist[-1]["close"]
+        ret = change(p, prev)
+        hi5 = max(x["close"] for x in hist[-5:])
+        lo5 = min(x["close"] for x in hist[-5:])
+        hi20 = max(x["close"] for x in hist)
+        migration = r["near_delta"] < 0 < r["deferred_delta"]
+        # Experimental early entry hypothesis: price advancing but not chasing,
+        # meaningful total OI, participation, near-term consolidation and basis.
+        qualifies = (0.25 <= ret <= 3 and r["oi_pct"] >= .5 and not migration
+            and r["basis"] >= old["basis"] and c["volume"] >= 1.2*median(vols)
+            and c["delivery"] >= 1.1*median(deliveries)
+            and 100*(hi5/lo5-1) <= 6 and p >= .98*hi5 and p <= 1.03*hi20)
+        if qualifies:
+            yield s, VARIANTS[1]
+            if baseline:
+                yield s, VARIANTS[2]
+
+
+def evaluate(closes, cost_pct=.3, stop_pct=2, target_pct=4):
+    """16 closes: entry, then 15 observations. Stop/target fill at observed close only."""
+    if len(closes) != 16 or any(p is None or p <= 0 for p in closes):
+        return None
+    entry = closes[0]
+    ret = [100*(p/entry-1) for p in closes[1:]]
+    exit_day = 15
+    reason = "time"
+    for i, value in enumerate(ret, 1):
+        if value <= -stop_pct or value >= target_pct:
+            exit_day, reason = i, "stop_close" if value <= -stop_pct else "target_close"
+            break
+    return dict(**{f"r{h}": ret[h-1]-cost_pct for h in HORIZONS},
+        mae=min(0, *ret), mfe=max(0, *ret), gross_r15=ret[-1],
+        exit_day=exit_day, exit_reason=reason, exit_net=ret[exit_day-1]-cost_pct,
+        large_jump=any(abs(change(b,a)) >= 25 for a,b in zip(closes, closes[1:])))
+
+
+def summarize(rows):
+    if not rows:
+        return {"trades": 0}
+    return dict(trades=len(rows), distinct_symbols=len({r["symbol"] for r in rows}),
+        distinct_signal_dates=len({r["signal_date"] for r in rows}),
+        **{f"mean_net_{h}": mean(r[f"r{h}"] for r in rows) for h in HORIZONS},
+        **{f"win_net_{h}_pct": 100*mean(r[f"r{h}"] > 0 for r in rows) for h in HORIZONS},
+        mean_mae=mean(r["mae"] for r in rows), mean_mfe=mean(r["mfe"] for r in rows),
+        adverse_2_pct=100*mean(r["mae"] <= -2 for r in rows),
+        mean_exit_net=mean(r["exit_net"] for r in rows),
+        close_stop_count=sum(r["exit_reason"] == "stop_close" for r in rows),
+        close_target_count=sum(r["exit_reason"] == "target_close" for r in rows),
+        large_jump_count=sum(r["large_jump"] for r in rows))
+
+
+def load(root):
+    fo = root / "nse-fo-history"
+    index = json.loads((fo / "index.json").read_text())
+    items = sorted(index["dates"], key=lambda r:r["marketDate"])
+    days = [r["marketDate"] for r in items]
+    if len(set(days)) != len(days):
+        raise ValueError("Duplicate session dates")
+    futures, symbols = [], set()
+    for item in items:
+        day = item["marketDate"]
+        payload = json.loads((fo / item["path"]).read_text())
+        if payload["marketDate"] != day:
+            raise ValueError("Futures archive date mismatch")
+        snapshot = futures_snapshot(payload["rows"], day)
+        futures.append(snapshot)
+        symbols.update(snapshot)
+    cash, missing = [], []
+    for day in days:
+        path = root / "nse-cash-delivery" / (day+".json")
+        if not path.exists():
+            cash.append({})
+            missing.append(day)
+            continue
+        payload = json.loads(path.read_text())
+        if payload["marketDate"] != day:
+            raise ValueError("Cash archive date mismatch")
+        cash.append(cash_snapshot(payload["rows"], day, symbols))
+    return days, futures, cash, missing
+
+
+def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
+    days, futures, cash, missing = load(root)
+    n = len(days)
+    boundaries = (int(n*.6), int(n*.8), n)
+    splits = ((0,boundaries[0]),(boundaries[0],boundaries[1]),(boundaries[1],n))
+    report = {"research_only": True, "entry": "next session EQ cash close proxy",
+        "cost_pct_roundtrip":cost_pct, "stop_close_pct":stop_pct, "target_close_pct":target_pct,
+        "sessions":n,"first_date":days[0],"last_date":days[-1],"missing_cash_dates":missing,
+        "limitations":["Unadjusted cash closes; corporate actions not independently reconciled.",
+            "No intraday high/low, open or fill simulation. Close-observed adverse move is a lower bound on intraday adverse movement.",
+            "Signal observations not a capital-constrained portfolio. Thresholds are research hypotheses; no probability calibration.",
+            "Missing forward paths are counted as censored, not wins. Fixed 16-session non-overlap per symbol and variant."],
+        "splits":{}}
+    for label,(start,end) in zip(("development","validation","holdout"), splits):
+        trades={v:[] for v in VARIANTS}
+        censored=defaultdict(int)
+        overlap=defaultdict(int)
+        blocked={}
+        for i in range(max(20,start),end-16):
+            for symbol,variant in candidates(futures[i],futures[i-1],cash[i],cash[i-20:i]):
+                key=(symbol,variant)
+                if blocked.get(key,-1)>=i:
+                    overlap[variant]+=1
+                    continue
+                blocked[key]=i+16
+                closes=[cash[j].get(symbol,{}).get("close") for j in range(i+1,i+17)]
+                result=evaluate(closes,cost_pct,stop_pct,target_pct)
+                if result is None:
+                    censored[variant]+=1
+                    continue
+                trades[variant].append(dict(symbol=symbol,signal_date=days[i],
+                    entry_date=days[i+1],last_date=days[i+16],**result))
+        report["splits"][label]={"from":days[start],"to":days[end-1],
+            "variants":{v:dict(**summarize(trades[v]),censored=censored[v],
+                overlapping_skipped=overlap[v]) for v in VARIANTS}}
+    return report
+
+
+if __name__ == "__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--root",type=Path,default=ROOT)
+    parser.add_argument("--output",type=Path,default=Path("positional-backtest-report.json"))
+    parser.add_argument("--cost-pct",type=float,default=.3)
+    args=parser.parse_args()
+    if not math.isfinite(args.cost_pct) or args.cost_pct < 0:
+        parser.error("cost must be finite and non-negative")
+    report=run(args.root,args.cost_pct)
+    args.output.write_text(json.dumps(report,indent=2,allow_nan=False),encoding="utf-8")
+    print(json.dumps(report,indent=2,allow_nan=False))
