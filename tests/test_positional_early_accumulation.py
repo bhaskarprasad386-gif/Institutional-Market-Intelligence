@@ -118,3 +118,83 @@ class BreakoutGuardTests(unittest.TestCase):
         for row in cash:row["S"]["close"]=101
         dev=run(days,cash,future,{},[])["splits"]["development"]
         self.assertGreater(dev["guarded_variants"][GUARDED_ARMS[3]]["n"],0)
+
+
+from scripts.nse.positional_early_accumulation import (
+    rotation_context, rotation_features, pcr_context, SECTOR_ARMS
+)
+
+class SectorAccumulationTests(unittest.TestCase):
+    def cohort(self):
+        features={f"M{i}":dict(ret5=0,previous5=0,ret20=0,delivery=False)
+                  for i in range(30)}
+        features.update({f"P{i}":dict(ret5=2,previous5=-1,ret20=-2,delivery=True)
+                         for i in range(4)})
+        features["S"]=dict(ret5=3,previous5=0,ret20=0,delivery=True)
+        membership={s:"A" for s in ["S","P0","P1","P2","P3"]}
+        return features,membership
+
+    def test_emerging_leave_one_out_and_no_self_confirmation(self):
+        f,m=self.cohort()
+        a,status=rotation_context("S",f,m,f)
+        self.assertEqual(status,"OK")
+        self.assertEqual(a["phase"],"EMERGING")
+        self.assertEqual(a["peer_count"],4)
+        self.assertEqual(a["stock_relative5"],1)
+        f["S"]["ret5"]=100
+        b,_=rotation_context("S",f,m,f)
+        self.assertEqual(a["relative5"],b["relative5"])
+        self.assertEqual(a["acceleration"],b["acceleration"])
+
+    def test_fading_sector_even_with_strong_candidate(self):
+        f,m=self.cohort()
+        for s in ("P0","P1","P2","P3"):
+            f[s].update(ret5=-1,previous5=2,ret20=3)
+        a,_=rotation_context("S",f,m,f)
+        self.assertEqual(a["phase"],"FADING")
+
+    def test_missing_mapping_and_peer_coverage_are_not_neutral(self):
+        f,m=self.cohort()
+        self.assertEqual(rotation_context("S",f,{},f)[1],"MISSING_MEMBERSHIP")
+        universe=dict(f,P4={},P5={},P6={})
+        m.update({s:"A" for s in ("P4","P5","P6")})
+        self.assertEqual(rotation_context("S",f,m,universe)[1],"INSUFFICIENT_PEERS")
+
+    def test_action_boundary_excludes_feature_history(self):
+        window=[{"S":r,"T":r} for r in rows(99.8)]
+        f=rotation_features(window,["S","T"],"2025-01-01","2025-02-01",
+                            {"S":{"2025-01-15"}})
+        self.assertNotIn("S",f)
+        self.assertIn("T",f)
+
+    def test_pcr_missing_neutral_support_conflict(self):
+        self.assertEqual(pcr_context(None),"MISSING")
+        self.assertEqual(pcr_context({"pcr_change":float("nan"),"put_oi_change_pct":3,"call_oi_change_pct":0}),"MISSING")
+        self.assertEqual(pcr_context(dict(pcr_change=.06,put_oi_change_pct=4,call_oi_change_pct=0)),"SUPPORTIVE")
+        self.assertEqual(pcr_context(dict(pcr_change=-.06,put_oi_change_pct=0,call_oi_change_pct=4)),"OPPOSING")
+        self.assertEqual(pcr_context(dict(pcr_change=0,put_oi_change_pct=4,call_oi_change_pct=4)),"NEUTRAL")
+
+    @patch("scripts.nse.positional_early_accumulation.rotation_features")
+    @patch("scripts.nse.positional_early_accumulation.profiles")
+    @patch("scripts.nse.positional_early_accumulation.common_contract_features")
+    @patch("scripts.nse.positional_early_accumulation.setup")
+    def test_sector_arms_require_dated_mapping_and_matched_options(self,g,oi,p,rf):
+        days=[(date(2025,1,1)+timedelta(days=i)).isoformat() for i in range(150)]
+        f,m=self.cohort()
+        rf.return_value=f
+        g.return_value={"state":"PRE"}
+        oi.return_value=({"oi_change5_pct":3,"oi_positive_days":4},"OK")
+        p.return_value={d:{"S":roll_profile()} for d in days}
+        cash=[{"S":{"close":100}} for _ in days]
+        # Only S has cash outcomes; mocked context represents valid peer history.
+        future=[{s:{} for s in f} for _ in days]
+        result=run(days,cash,future,{},[],memberships={d:m for d in days})
+        dev=result["splits"]["development"]
+        self.assertGreater(dev["sector_variants"][SECTOR_ARMS[0]]["n"],0)
+        self.assertGreater(dev["sector_variants"][SECTOR_ARMS[5]]["n"],0)
+        self.assertEqual(dev["sector_variants"][SECTOR_ARMS[6]]["n"],0)
+        options=[{"S":dict(pcr_change=.1,put_oi_change_pct=4,call_oi_change_pct=0)} for _ in days]
+        dev=run(days,cash,future,{},[],memberships={d:m for d in days},option_days=options)["splits"]["development"]
+        self.assertGreater(dev["sector_variants"][SECTOR_ARMS[6]]["n"],0)
+        dev=run(days,cash,future,{},[],option_days=options)["splits"]["development"]
+        self.assertTrue(all(v["n"]==0 for v in dev["sector_variants"].values()))
