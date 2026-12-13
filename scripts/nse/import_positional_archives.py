@@ -12,6 +12,8 @@ import hashlib
 import io
 import json
 import math
+import os
+import tempfile
 import re
 import zipfile
 from pathlib import Path
@@ -218,6 +220,19 @@ def private_root(root):
     if "public" in root.resolve().parts:
         raise ValueError("Use a private research directory outside public/")
 
+def atomic_json(path,record):
+    if path.is_symlink():raise ValueError("Archive destination symlink unsupported")
+    with tempfile.NamedTemporaryFile(dir=path.parent,mode="w",encoding="utf-8",delete=False) as f:
+        tmp=Path(f.name)
+        json.dump(record,f,separators=(",",":"),allow_nan=False)
+        f.flush();os.fsync(f.fileno())
+    try:
+        os.replace(tmp,path)
+        fd=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+    finally:tmp.unlink(missing_ok=True)
+
 def ingest(source, root, supplement_ohlc=False):
     private_root(root)
     report = {}
@@ -225,11 +240,14 @@ def ingest(source, root, supplement_ohlc=False):
                                  ("cash","nse-cash-delivery",parse_cash),
                                  ("fo","nse-options-history",lambda payload,day:parse_options(payload,day,stock_only=True))):
         out = root / folder
+        if out.is_symlink() or (source/kind).is_symlink():raise ValueError("Archive directory symlink unsupported")
         out.mkdir(parents=True, exist_ok=True)
         stats = {"imported":0,"existing":0,"supplemented_ohlc_rows":0,"supplement_conflicts":0,"rejected":[]}
         grouped={}
         for path in sorted((source/kind).glob("*")):
             if not path.is_file() or path.suffix.lower() not in (".csv",".zip"):continue
+            if path.is_symlink():
+                stats["rejected"].append(dict(file=path.name,reason="Raw archive symlink unsupported"));continue
             try:grouped.setdefault(archive_day(path,kind),[]).append(path)
             except ValueError as exc:stats["rejected"].append(dict(file=path.name,reason=str(exc)))
         for day,paths in sorted(grouped.items()):
@@ -239,6 +257,7 @@ def ingest(source, root, supplement_ohlc=False):
             path=paths[0]
             try:
                 dest=out/(day+".json")
+                if dest.is_symlink():raise ValueError("Archive destination symlink unsupported")
                 if dest.exists():
                     stats["existing"]+=1
                     if kind=="cash" and supplement_ohlc:
@@ -248,23 +267,21 @@ def ingest(source, root, supplement_ohlc=False):
                         stats["supplemented_ohlc_rows"]+=filled
                         stats["supplement_conflicts"]+=conflicts
                         if filled:
-                            tmp=dest.with_suffix(".tmp")
-                            tmp.write_text(json.dumps(existing,separators=(",",":"),allow_nan=False))
-                            tmp.replace(dest)
+                            atomic_json(dest,existing)
                     continue
                 payload,digest=read_csv(path)
                 rows=parser(payload,day)
                 record=dict(source="User-authorized offline NSE archive",fileName=path.name,
                     sourceSha256=digest,marketDate=day,rowCount=len(rows),rows=rows)
-                tmp=dest.with_suffix(".tmp")
-                tmp.write_text(json.dumps(record,separators=(",",":"),allow_nan=False))
-                tmp.replace(dest)
+                atomic_json(dest,record)
                 stats["imported"]+=1
             except (ValueError, OSError, KeyError, RuntimeError, zipfile.BadZipFile) as exc:
                 stats["rejected"].append(dict(file=path.name,reason=str(exc)))
         dates=sorted((p.stem for p in out.glob("????-??-??.json")),reverse=True)
-        (out/"index.json").write_text(json.dumps(dict(count=len(dates),dates=[
-            dict(marketDate=d,path=d+".json") for d in dates]),indent=2))
+        if any(p.is_symlink() for p in out.glob("????-??-??.json")):
+            raise ValueError("Indexed session symlink unsupported")
+        atomic_json(out/"index.json",dict(count=len(dates),dates=[
+            dict(marketDate=d,path=d+".json") for d in dates]))
         stats["total_sessions"]=len(dates)
         report[folder]=stats
     return report
