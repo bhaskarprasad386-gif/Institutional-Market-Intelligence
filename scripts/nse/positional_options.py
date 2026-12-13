@@ -1,10 +1,14 @@
 """Point-in-time options positioning research. OI does not identify buyer/seller.
-No synthetic IV, dealer gamma sign or intraday order flow is inferred from EOD.
+Model IV is explicitly estimated from EOD prices; no dealer gamma sign or intraday order flow.
 """
 from collections import defaultdict
 from datetime import date
 from statistics import median
 import math
+try:
+    from .positional_volatility import surface, wall_change
+except ImportError:
+    from positional_volatility import surface, wall_change
 
 VARIANTS=("option_put_oi_expansion","option_call_oi_reduction","option_futures_confluence")
 
@@ -15,6 +19,28 @@ def finite(x):
 
 def ratio(a,b):
     return a/b if b>0 else None
+
+
+def next_surface(contracts, expiry, reference, day, spot):
+    if not expiry or not finite(reference) or reference<=0:
+        return None
+    band=defaultdict(dict)
+    for r in contracts:
+        if r.get("expiryDate")!=expiry:
+            continue
+        k=r.get("strike")
+        side=r.get("optionType")
+        if not finite(k) or k<=0 or side not in ("CE","PE"):
+            return None
+        if abs(k/spot-1)>.05:
+            continue
+        oi,vol=r.get("openInterest"),r.get("volume")
+        if side in band[k] or not finite(oi) or not finite(vol) or min(oi,vol)<0:
+            return None
+        band[k][side]=r
+    if any(set(v)!={"CE","PE"} for v in band.values()):
+        return None
+    return surface(band,reference,(date.fromisoformat(expiry)-date.fromisoformat(day)).days)
 
 
 def snapshot(rows, day, cash, futures):
@@ -85,6 +111,14 @@ def snapshot(rows, day, cash, futures):
             call_wall_distance_pct=100*(call_wall/spot-1),
             put_wall_distance_pct=100*(put_wall/spot-1),
             atm_straddle_pct=straddle)
+        out[s].update(wall_change(band,spot))
+        model=surface(band,f.get("futures_reference"),dte)
+        if model:
+            out[s]["volatility_model"]=model
+            nxt=next_surface(contracts,f.get("next_expiry"),f.get("next_futures_reference"),day,spot)
+            if nxt:
+                out[s]["next_volatility_model"]=nxt
+                out[s]["iv_term_slope_vol_points"]=nxt["atm_iv_pct"]-model["atm_iv_pct"]
     return out
 
 
