@@ -15,6 +15,7 @@ try:
     from .positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
     from .positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
     from .positional_exits import exit_paths, summarize_exits, exposure_diagnostic
+    from .positional_accumulation import candidates as accumulation_candidates, VARIANTS as ACCUMULATION_VARIANTS
     from .positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from .positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
 except ImportError:
@@ -23,6 +24,7 @@ except ImportError:
     from positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
     from positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
     from positional_exits import exit_paths, summarize_exits, exposure_diagnostic
+    from positional_accumulation import candidates as accumulation_candidates, VARIANTS as ACCUMULATION_VARIANTS
     from positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
 
@@ -71,7 +73,7 @@ def futures_snapshot(rows, day, cash_spots=None):
             continue
         if oi[0] <= 0 or oi[1] <= 0 or sum(oi)-sum(delta) <= 0:
             continue
-        result[symbol] = dict(expiry=a[0]["expiryDate"], futures_reference=price[0], next_expiry=a[1]["expiryDate"], next_futures_reference=price[1], oi=sum(oi),
+        result[symbol] = dict(expiry=a[0]["expiryDate"], expiry_set=tuple(r["expiryDate"] for r in a), futures_reference=price[0], next_expiry=a[1]["expiryDate"], next_futures_reference=price[1], oi=sum(oi),
             oi_pct=100*sum(delta)/(sum(oi)-sum(delta)), near_delta=delta[0],
             deferred_delta=sum(delta[1:]), volume=sum(vol),
             roll=100*oi[1]/(oi[0]+oi[1]), full_roll=100*sum(oi[1:])/sum(oi),
@@ -222,7 +224,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             "Signal observations not a capital-constrained portfolio. Thresholds are research hypotheses; no probability calibration.",
             "Missing forward paths are counted as censored, not wins. Fixed 16-session non-overlap per symbol and variant."],
         "splits":{}}
-    all_variants = VARIANTS + REGIME_VARIANTS + STRUCTURE_VARIANTS + OPTION_VARIANTS + VOLATILITY_VARIANTS
+    all_variants = VARIANTS + REGIME_VARIANTS + STRUCTURE_VARIANTS + OPTION_VARIANTS + VOLATILITY_VARIANTS + ACCUMULATION_VARIANTS
     option_days=[]
     for i,day in enumerate(days):
         path=root / "nse-options-history" / (day+".json")
@@ -249,6 +251,20 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
         "usable_symbol_days":sum(len(x) for x in option_days if x is not None),
         "status":"AVAILABLE_FOR_RESEARCH" if any(option_days) else "MISSING_OR_INSUFFICIENT",
         "limitations":"Matched nearest futures expiry; paired strikes within 5% of spot; no buyer/seller attribution or intraday flow."}
+    sector_days={}
+    for day in days:
+        path=root / "nse-sector-history" / (day+".json")
+        if not path.exists():
+            continue
+        payload=json.loads(path.read_text())
+        if payload.get("marketDate")!=day or payload.get("asOf")!=day or not isinstance(payload.get("membership"),dict):
+            raise ValueError("Invalid point-in-time sector membership: "+day)
+        sector_days[day]=payload["membership"]
+    accumulation_coverage=defaultdict(int)
+    report["accumulation_research"]={"scope":"Individual stock daily EOD; 10/15 session horizons",
+        "sector_archived_sessions":len(sector_days),
+        "sector_status":"AVAILABLE_FOR_RESEARCH" if sector_days else "MISSING_POINT_IN_TIME_MEMBERSHIP",
+        "limitations":"Delivery and OI are unsigned participation proxies; turnover is close times quantity, not exact traded value; five-session blocks are not calendar weeks. Sector peers exclude the stock itself."}
     pooled={v:[] for v in all_variants}
     report["structure_research"] = "Exploratory 60-session prior pivot geometry. Close-only levels are proxies. Next-close entry-zone diagnostics are descriptive, not executable fills. Separate OHLC geometry simulation uses frozen signal-day invalidation and resistance."
     report["regime_research"] = "Exploratory ablations of early positioning, using point-in-time futures-stock breadth (not NSE index). Previously inspected holdout is not fresh independent validation for these variants."
@@ -272,7 +288,12 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             geometry = {(symbol,variant):g for symbol,variant,g in structures}
             options=list(option_candidates(option_days[i] or {},futures[i],cash[i],cash[i-1]))
             vol=list(volatility_candidates(option_days[i] or {},option_days[i-1] or {},futures[i],cash[i],cash[i-1]))
-            for symbol,variant in base + extra + [(s,v) for s,v,_ in structures] + options + vol:
+            accum,coverage=accumulation_candidates(futures[i],cash[i],futures[i-5:i],
+                cash[max(0,i-25):i],sector_days.get(days[i]))
+            for k,v in coverage.items():
+                accumulation_coverage[k]+=v
+            accumulation_coverage["evaluated_sessions"]+=1
+            for symbol,variant in base + extra + [(s,v) for s,v,_ in structures] + options + vol + accum:
                 key=(symbol,variant)
                 if blocked.get(key,-1)>=i:
                     overlap[variant]+=1
@@ -327,6 +348,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 completed=len(geometry_execution[v]),
                 mean_net=mean(x["net_return"] for x in geometry_execution[v]) if geometry_execution[v] else None,
                 win_pct=100*mean(x["net_return"]>0 for x in geometry_execution[v]) if geometry_execution[v] else None) for v in STRUCTURE_VARIANTS}}
+    report["accumulation_research"]["coverage"]=dict(accumulation_coverage)
     report["statistical_research"]=research_report(days,pooled,cost_pct)
     report["exit_policy_research"]={v:summarize_exits(rows) for v,rows in pooled.items()}
     report["exposure_diagnostics"]={v:exposure_diagnostic(rows) for v,rows in pooled.items()}
