@@ -3,8 +3,10 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'scripts/nse/positional_backtest.py'
-      - 'tests/test_positional_backtest.py'
+      - 'scripts/nse/positional_*.py'
+      - 'scripts/nse/import_positional_archives.py'
+      - 'scripts/nse/fetch_cash_delivery.py'
+      - 'tests/test_positional_*.py'
       - '.github/workflows/positional-research-backtest.yml'
   workflow_dispatch:
 permissions:
@@ -19,7 +21,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Validate positional research calculations
-        run: python -m unittest discover -s tests -p "test_positional_backtest.py" -v
+        run: python -m unittest discover -s tests -p "test_positional_*.py" -v
       - name: Backtest complete archived sessions
         run: python scripts/nse/positional_backtest.py --output positional-backtest-report.json
       - uses: actions/upload-artifact@v4
