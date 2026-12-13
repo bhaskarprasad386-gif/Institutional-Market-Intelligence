@@ -51,6 +51,11 @@ jobs:
           fi
       - name: Build compact positional sector research snapshot
         run: python scripts/nse/build_positional_sector.py
+      - name: Refresh official filings and authorized catalyst facts
+        env:
+          CATALYST_FACTS_URL: ${{ secrets.CATALYST_FACTS_URL }}
+          CATALYST_FACTS_TOKEN: ${{ secrets.CATALYST_FACTS_TOKEN }}
+        run: python scripts/nse/build_sector_catalysts.py
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
