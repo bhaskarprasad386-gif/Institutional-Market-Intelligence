@@ -1,0 +1,91 @@
+"""Scheduled catalyst snapshot. RSS discovery is separate from verified facts.
+No paywall bypass, no raw broker report publishing, no trading actions.
+"""
+import argparse
+import json
+import os
+import re
+from datetime import datetime,timezone
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+from urllib.request import Request,urlopen
+from urllib.parse import urlparse
+from xml.etree import ElementTree as ET
+try:
+    from .positional_catalysts import summarize,time
+except ImportError:
+    from positional_catalysts import summarize,time
+
+FEEDS={
+ "NSE_ANNOUNCEMENTS":"https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml",
+ "NSE_FINANCIALS":"https://nsearchives.nseindia.com/content/RSS/Integrated_Filing_Financials.xml"
+}
+def fetch(url,token=None):
+    if urlparse(url).scheme!="https": raise ValueError("HTTPS required")
+    headers={"User-Agent":"InstitutionalMarketResearch/1.0","Accept":"application/json, application/rss+xml, application/xml"}
+    if token: headers["Authorization"]="Bearer "+token
+    with urlopen(Request(url,headers=headers),timeout=15) as response:
+        data=response.read(2_000_001)
+    if len(data)>2_000_000: raise ValueError("Feed too large")
+    return data
+
+def parse_rss(raw,source,aliases,now):
+    if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper(): raise ValueError("Unsupported XML declaration")
+    tree=ET.fromstring(raw)
+    if tree.tag!="rss": raise ValueError("Expected RSS")
+    rows=[]
+    for item in tree.findall("./channel/item"):
+        title=" ".join((item.findtext("title") or "").split())
+        link=(item.findtext("link") or "").strip()
+        try: published=parsedate_to_datetime(item.findtext("pubDate") or "")
+        except (TypeError,ValueError): continue
+        if published.tzinfo is None or published>time(now): continue
+        u=urlparse(link)
+        if u.scheme!="https" or not u.hostname or not (u.hostname=="nseindia.com" or u.hostname.endswith(".nseindia.com") or u.hostname=="nseindia.in" or u.hostname.endswith(".nseindia.in")): continue
+        # Require unambiguous full company name (not a short ticker substring).
+        found={sym for name,sym in aliases.items() if re.search(r"(?<!\w)"+re.escape(name)+r"(?!\w)",title.casefold())}
+        if len(found)!=1: continue
+        rows.append(dict(symbol=found.pop(),source=source,source_url=link,
+          published_at=published.isoformat(),observed_at=now,kind="DISCOVERY_ONLY"))
+    return rows
+
+def build(root,now,fetcher=fetch):
+    p=json.loads((root/"nifty50-constituents.json").read_text())
+    membership={x["symbol"]:x["sector"] for x in p["stocks"] if x.get("symbol") and x.get("sector")}
+    aliases={x["name"].casefold():x["symbol"] for x in p["stocks"] if x.get("name") and x.get("symbol")}
+    statuses={}; discovery=[]
+    for source,url in FEEDS.items():
+        try:
+            rows=parse_rss(fetcher(url),source,aliases,now)
+            discovery.extend(rows)
+            statuses[source]={"status":"FETCHED","matched":len(rows)}
+        except Exception as exc:
+            statuses[source]={"status":"UNAVAILABLE","error_type":type(exc).__name__}
+    records=[]
+    url=os.environ.get("CATALYST_FACTS_URL")
+    token=os.environ.get("CATALYST_FACTS_TOKEN")
+    if url and token:
+        try:
+            payload=json.loads(fetcher(url,token))
+            if not isinstance(payload.get("records"),list): raise ValueError("Expected records")
+            records=payload["records"]
+            statuses["AUTHORIZED_FACTS"]={"status":"FETCHED","received":len(records)}
+        except Exception as exc:
+            statuses["AUTHORIZED_FACTS"]={"status":"UNAVAILABLE","error_type":type(exc).__name__}
+    else: statuses["AUTHORIZED_FACTS"]={"status":"NOT_CONFIGURED"}
+    result=summarize(records,membership,now)
+    result.update(sources=statuses,membership_scope="CURRENT_NIFTY50_STOCK_SUBSET",discovery_count=len(discovery),
+        discovery=sorted(discovery,key=lambda r:time(r["published_at"]),reverse=True)[:50])
+    return result
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser()
+    p.add_argument("--root",type=Path,default=Path("public/data"))
+    p.add_argument("--output",type=Path,default=Path("public/data/sector-catalysts-latest.json"))
+    a=p.parse_args()
+    result=build(a.root,datetime.now(timezone.utc).isoformat())
+    a.output.parent.mkdir(parents=True,exist_ok=True)
+    tmp=a.output.with_suffix(".tmp")
+    tmp.write_text(json.dumps(result,allow_nan=False,separators=(",",":")),encoding="utf-8")
+    tmp.replace(a.output)
+    print(json.dumps({"sources":result["sources"],"sectors":len(result["sectors"]),"rejected":result["rejected"],"discovery_count":result["discovery_count"]}))
