@@ -78,11 +78,21 @@ def discovery_timestamp(raw,source):
             raise
         return datetime.strptime(value,"%d-%b-%Y %H:%M:%S").replace(tzinfo=timezone(timedelta(hours=5,minutes=30))),"NSE_LOCAL_IST_ASSUMED"
 
+def company_identity(name):
+    """Exact canonical name, not fuzzy matching or a ticker substring."""
+    name=name.casefold().strip()
+    name=re.sub(r"\b(?:limited|ltd)\.?\s*$","",name).strip()
+    return "".join(c for c in name if c.isalnum())
+
 def parse_rss(raw,source,aliases,now,diagnostics=None):
     if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper(): raise ValueError("Unsupported XML declaration")
     tree=ET.fromstring(raw)
     if tree.tag!="rss": raise ValueError("Expected RSS")
     rows=[]
+    names={}
+    for name,symbol in aliases.items():
+        key=company_identity(name)
+        if key:names.setdefault(key,set()).add(symbol)
     items=tree.findall("./channel/item")
     counts={"items":len(items),"invalid_time":0,"invalid_link":0,"unmapped_or_ambiguous":0,"timestamp_samples":[],"assumed_ist_count":0,"identity_samples":[],"link_rejection_samples":[]}
     for item in items:
@@ -107,6 +117,7 @@ def parse_rss(raw,source,aliases,now,diagnostics=None):
             continue
         # Require unambiguous full company name (not a short ticker substring).
         found={sym for name,sym in aliases.items() if re.search(r"(?<!\w)"+re.escape(name)+r"(?!\w)",title.casefold())}
+        found.update(names.get(company_identity(title),set()))
         # Admit exact explicit symbol fields or a ticker prefix followed by a separator.
         known=set(aliases.values())
         explicit=(item.findtext("symbol") or "").strip().upper()
