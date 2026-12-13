@@ -19,6 +19,7 @@ try:
     from .positional_stock_confluence import overlay
     from .positional_rollover_options import overlay as rollover_options_overlay
     from .positional_fundamental_confluence import overlay as fundamental_overlay
+    from .positional_master_selection import build as master_selection
     from .positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
     from .positional_earnings_momentum import build as earnings_momentum
 except ImportError:
@@ -29,6 +30,7 @@ except ImportError:
     from positional_stock_confluence import overlay
     from positional_rollover_options import overlay as rollover_options_overlay
     from positional_fundamental_confluence import overlay as fundamental_overlay
+    from positional_master_selection import build as master_selection
     from positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
     from positional_earnings_momentum import build as earnings_momentum
 
@@ -194,6 +196,7 @@ def build(root,now,fetcher=fetch,sector_file=None):
     result["stock_confluence"]=overlay(sector,derivatives,result)
     result["rollover_options_confluence"]=rollover_options_overlay(sector,derivatives)
     result["fundamental_confluence"]=fundamental_overlay(sector,result["rollover_options_confluence"],revisions,leading,now)
+    result["master_selection"]=master_selection(sector,result["rollover_options_confluence"],result["fundamental_confluence"],now)
     return result
 
 if __name__=="__main__":
