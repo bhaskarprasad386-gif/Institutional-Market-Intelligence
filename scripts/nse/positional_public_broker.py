@@ -52,5 +52,10 @@ def collect(fetcher,aliases,now,pause=clock.sleep):
             rows=parse(json.loads(fetcher(url)),aliases,now)
             return dict(status="FETCHED" if mode=="MULTI_BROKER" else "PARTIAL_FALLBACK",matched=len(rows),records=rows,query_mode=mode,attempt_errors=errors,attribution="The GDELT Project",attribution_url="https://www.gdeltproject.org/",limitations="News links only. Coverage is incomplete; seen time is not publication time. No verified ratings, EPS or guidance inferred.")
         except Exception as exc:
-            errors.append(dict(mode=mode,error_type=type(exc).__name__,http_status=getattr(exc,"code",None)))
-    return dict(status="UNAVAILABLE",matched=0,records=[],attempt_errors=errors,attribution="The GDELT Project",attribution_url="https://www.gdeltproject.org/")
+            status=getattr(exc,"code",None)
+            errors.append(dict(mode=mode,error_type=type(exc).__name__,http_status=status))
+            # A provider rate limit applies to the source, not the query. Do not
+            # send another request in the same run; wait for next EOD schedule.
+            if status==429:
+                break
+    return dict(status="RATE_LIMITED" if any(x["http_status"]==429 for x in errors) else "UNAVAILABLE",matched=0,records=[],attempt_errors=errors,attribution="The GDELT Project",attribution_url="https://www.gdeltproject.org/")
