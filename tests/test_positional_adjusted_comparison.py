@@ -46,3 +46,29 @@ class AdjustedComparisonTests(unittest.TestCase):
         b=baseline["splits"]["development"]["arms"]["RAW_FEATURES"]["counts"]["eligible"]
         g=guarded["splits"]["development"]["arms"]["RAW_FEATURES"]["counts"]["eligible"]
         self.assertEqual(b-g,5)
+
+    @patch("scripts.nse.positional_adjusted_comparison.futures_features",return_value={"oi_change5_pct":3,"oi_positive_days":4})
+    @patch("scripts.nse.positional_adjusted_comparison.eligibility")
+    def test_conditional_entry_rejects_chase_before_outcomes(self,gate,ff):
+        gate.return_value={"reference":100,"invalidation":99,"max_entry":101,"resistance":105}
+        days=[(date(2025,1,1)+timedelta(days=i)).isoformat() for i in range(180)]
+        cash=[{"A":{"close":105}} for _ in days]
+        f=[{"A":{}} for _ in days]
+        report=compare(days,cash,f,{},[])
+        for s in report["splits"].values():
+            a=s["conditional_entry_arms"]["RAW_FEATURES"]
+            self.assertEqual(a["completed"],0)
+            self.assertGreater(a["counts"]["entry_CHASE"],0)
+            self.assertIsNone(a["net15"])
+            self.assertGreater(s["arms"]["RAW_FEATURES"]["completed"],0)
+    @patch("scripts.nse.positional_adjusted_comparison.futures_features",return_value={"oi_change5_pct":3,"oi_positive_days":4})
+    @patch("scripts.nse.positional_adjusted_comparison.eligibility")
+    def test_conditional_entry_keeps_losing_outcome(self,gate,ff):
+        gate.return_value={"reference":100,"invalidation":99,"max_entry":101,"resistance":105}
+        days=[(date(2025,1,1)+timedelta(days=i)).isoformat() for i in range(180)]
+        cash=[{"A":{"close":100}} for _ in days]
+        cash[76]["A"]["close"]=95
+        report=compare(days,cash,[{"A":{}} for _ in days],{},[])
+        a=report["splits"]["development"]["conditional_entry_arms"]["RAW_FEATURES"]
+        self.assertGreater(a["completed"],0)
+        self.assertLess(a["net15"],0)
