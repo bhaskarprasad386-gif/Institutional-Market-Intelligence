@@ -52,20 +52,28 @@ def build(root):
         stamp=day
         minimum=5
     else:
-        source=root/"nifty50-constituents.json"
-        if not source.exists():
-            return dict(status="MISSING_MEMBERSHIP",market_date=day,sectors={})
-        p=json.loads(source.read_text())
-        membership={x["symbol"]:x["sector"] for x in p.get("stocks",[]) if x.get("symbol") and x.get("sector")}
-        mode="CURRENT_NIFTY50_STOCK_SUBSET_PREVIEW"
-        stamp=p.get("updatedAt")
-        minimum=3
+        expanded=root/"fo-sector-membership-latest.json"
+        broad=json.loads(expanded.read_text()) if expanded.exists() else {}
+        if broad.get("status")=="FETCHED" and broad.get("market_date")==day and broad.get("mapped_count",0)>=50:
+            membership={x["symbol"]:x["sector"] for x in broad["stocks"]}
+            mode="CURRENT_FO_CLASSIFICATION_PREVIEW"
+            stamp=broad["observed_at"]
+            minimum=5
+        else:
+            source=root/"nifty50-constituents.json"
+            if not source.exists():
+                return dict(status="MISSING_MEMBERSHIP",market_date=day,sectors={})
+            p=json.loads(source.read_text())
+            membership={x["symbol"]:x["sector"] for x in p.get("stocks",[]) if x.get("symbol") and x.get("sector")}
+            mode="CURRENT_NIFTY50_STOCK_SUBSET_PREVIEW"
+            stamp=p.get("updatedAt")
+            minimum=3
     sectors,features=snapshot(membership,cash,futures,min_members=minimum)
     cohort_key=hashlib.sha256(json.dumps({k:x["symbols"] for k,x in sectors.items()},sort_keys=True,separators=(",",":")).encode()).hexdigest()
     return dict(status="RESEARCH_ONLY" if sectors else "INSUFFICIENT_COVERAGE",
         membership_key=cohort_key,
         market_date=day,membership_mode=mode,membership_timestamp=stamp,
-        mapped_fo_stocks=len(symbols&set(membership)),eligible_market_stocks=len(features),
+        mapped_fo_stocks=len(symbols&set(membership)),universe_fo_stocks=len(symbols),unmapped_fo_stocks=sorted(symbols-set(membership)),eligible_market_stocks=len(features),
         sectors=sectors,limitations="Equal-stock median, not index performance. Current membership preview covers only a subset. OI and delivery are not verified fund flows. Phase labels are uncalibrated hypotheses.")
 
 
