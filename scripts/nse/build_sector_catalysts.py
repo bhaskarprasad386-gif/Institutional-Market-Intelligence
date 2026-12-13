@@ -84,7 +84,7 @@ def parse_rss(raw,source,aliases,now,diagnostics=None):
     if tree.tag!="rss": raise ValueError("Expected RSS")
     rows=[]
     items=tree.findall("./channel/item")
-    counts={"items":len(items),"invalid_time":0,"invalid_link":0,"unmapped_or_ambiguous":0,"timestamp_samples":[],"assumed_ist_count":0}
+    counts={"items":len(items),"invalid_time":0,"invalid_link":0,"unmapped_or_ambiguous":0,"timestamp_samples":[],"assumed_ist_count":0,"identity_samples":[],"link_rejection_samples":[]}
     for item in items:
         title=" ".join((item.findtext("title") or "").split())
         link=(item.findtext("link") or "").strip()
@@ -102,6 +102,8 @@ def parse_rss(raw,source,aliases,now,diagnostics=None):
         u=urlparse(link)
         if u.scheme!="https" or not u.hostname or not (u.hostname=="nseindia.com" or u.hostname.endswith(".nseindia.com") or u.hostname=="nseindia.in" or u.hostname.endswith(".nseindia.in")):
             counts["invalid_link"]+=1
+            if len(counts["link_rejection_samples"])<3:
+                counts["link_rejection_samples"].append({"scheme":u.scheme,"host":u.hostname,"has_path":bool(u.path)})
             continue
         # Require unambiguous full company name (not a short ticker substring).
         found={sym for name,sym in aliases.items() if re.search(r"(?<!\w)"+re.escape(name)+r"(?!\w)",title.casefold())}
@@ -113,6 +115,8 @@ def parse_rss(raw,source,aliases,now,diagnostics=None):
         if prefix and prefix.group(1).upper() in known:found.add(prefix.group(1).upper())
         if len(found)!=1:
             counts["unmapped_or_ambiguous"]+=1
+            if len(counts["identity_samples"])<3:
+                counts["identity_samples"].append({"title":title[:120],"explicit_symbol":explicit[:40],"candidate_count":len(found),"item_fields":sorted({child.tag.rsplit("}",1)[-1] for child in item})})
             continue
         rows.append(dict(symbol=found.pop(),source=source,source_url=link,
           published_at=published.isoformat(),publication_time_basis=basis,observed_at=now,kind="DISCOVERY_ONLY"))
