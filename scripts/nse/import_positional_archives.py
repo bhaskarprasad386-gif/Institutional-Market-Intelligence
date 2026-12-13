@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import math
+import re
 import zipfile
 from pathlib import Path
 
@@ -21,14 +22,25 @@ except ImportError:
     from fetch_cash_delivery import parse_cash_delivery_csv
 
 
+MAX_ARCHIVE_BYTES=32*1024*1024
+MAX_CSV_BYTES=160*1024*1024
+
 def read_csv(path):
-    payload = path.read_bytes()
+    limit=MAX_ARCHIVE_BYTES if path.suffix.lower()==".zip" else MAX_CSV_BYTES
+    with path.open("rb") as f:
+        payload=f.read(limit+1)
+    if len(payload)>limit:raise ValueError("Archive exceeds size bound")
     if path.suffix.lower() == ".zip":
         with zipfile.ZipFile(io.BytesIO(payload)) as archive:
             names = [x for x in archive.namelist() if x.lower().endswith(".csv")]
             if len(names) != 1:
                 raise ValueError("ZIP must contain exactly one CSV")
-            return archive.read(names[0]), hashlib.sha256(payload).hexdigest()
+            info=archive.getinfo(names[0])
+            if info.file_size>MAX_CSV_BYTES:raise ValueError("CSV exceeds decompression bound")
+            with archive.open(info) as f:
+                csv_payload=f.read(MAX_CSV_BYTES+1)
+            if len(csv_payload)>MAX_CSV_BYTES:raise ValueError("CSV exceeds decompression bound")
+            return csv_payload, hashlib.sha256(payload).hexdigest()
     return payload, hashlib.sha256(payload).hexdigest()
 
 
@@ -186,19 +198,46 @@ def supplement_cash(existing, incoming, digest):
     return filled,conflicts
 
 
+def archive_day(path,kind):
+    """Accept original exchange filenames or explicit ISO-date names.
+    File content still has to match the inferred date."""
+    name=path.name
+    m=re.fullmatch(r"(\d{4}-\d{2}-\d{2})\.(?:csv|zip)",name,re.I)
+    if m:return dt.date.fromisoformat(m[1]).isoformat()
+    patterns=(
+        ((r"BhavCopy_NSE_FO_0_0_0_(\d{8})_F_0000\.csv\.zip","%Y%m%d"),
+         (r"fo(\d{2}[A-Za-z]{3}\d{4})bhav\.csv(?:\.zip)?","%d%b%Y"))
+        if kind=="fo" else
+        ((r"sec_bhavdata_full_(\d{8})\.csv(?:\.zip)?","%d%m%Y"),))
+    for regex,fmt in patterns:
+        m=re.fullmatch(regex,name,re.I)
+        if m:return dt.datetime.strptime(m[1],fmt).date().isoformat()
+    raise ValueError("Unsupported archive filename: "+name)
+
+def private_root(root):
+    if "public" in root.resolve().parts:
+        raise ValueError("Use a private research directory outside public/")
+
 def ingest(source, root, supplement_ohlc=False):
+    private_root(root)
     report = {}
     for kind, folder, parser in (("fo","nse-fo-history",parse_futures),
                                  ("cash","nse-cash-delivery",parse_cash),
-                                 ("fo","nse-options-history",parse_options)):
+                                 ("fo","nse-options-history",lambda payload,day:parse_options(payload,day,stock_only=True))):
         out = root / folder
         out.mkdir(parents=True, exist_ok=True)
         stats = {"imported":0,"existing":0,"supplemented_ohlc_rows":0,"supplement_conflicts":0,"rejected":[]}
+        grouped={}
         for path in sorted((source/kind).glob("*")):
-            if path.suffix.lower() not in (".csv",".zip"):
+            if not path.is_file() or path.suffix.lower() not in (".csv",".zip"):continue
+            try:grouped.setdefault(archive_day(path,kind),[]).append(path)
+            except ValueError as exc:stats["rejected"].append(dict(file=path.name,reason=str(exc)))
+        for day,paths in sorted(grouped.items()):
+            if len(paths)!=1:
+                stats["rejected"].append(dict(file="; ".join(p.name for p in paths),reason="Ambiguous duplicate session input"))
                 continue
+            path=paths[0]
             try:
-                day=dt.date.fromisoformat(path.stem).isoformat()
                 dest=out/(day+".json")
                 if dest.exists():
                     stats["existing"]+=1
@@ -221,7 +260,7 @@ def ingest(source, root, supplement_ohlc=False):
                 tmp.write_text(json.dumps(record,separators=(",",":"),allow_nan=False))
                 tmp.replace(dest)
                 stats["imported"]+=1
-            except (ValueError, OSError, KeyError, zipfile.BadZipFile) as exc:
+            except (ValueError, OSError, KeyError, RuntimeError, zipfile.BadZipFile) as exc:
                 stats["rejected"].append(dict(file=path.name,reason=str(exc)))
         dates=sorted((p.stem for p in out.glob("????-??-??.json")),reverse=True)
         (out/"index.json").write_text(json.dumps(dict(count=len(dates),dates=[
