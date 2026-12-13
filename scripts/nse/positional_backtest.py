@@ -17,6 +17,7 @@ try:
     from .positional_rollover_intelligence import run as rollover_research
     from .positional_early_accumulation import run as early_accumulation_research
     from .positional_master_validation import build as master_validation
+    from .positional_portfolio import simulate as portfolio_simulate
     from .positional_sector_rollover import profiles as rollover_profiles,aggregate as aggregate_rollover,summarize as summarize_rollover
     from .positional_rollover_confluence import overlay as rollover_overlay
     from .positional_adjusted_comparison import compare as compare_adjusted
@@ -41,6 +42,7 @@ except ImportError:
     from positional_rollover_intelligence import run as rollover_research
     from positional_early_accumulation import run as early_accumulation_research
     from positional_master_validation import build as master_validation
+    from positional_portfolio import simulate as portfolio_simulate
     from positional_sector_rollover import profiles as rollover_profiles,aggregate as aggregate_rollover,summarize as summarize_rollover
     from positional_rollover_confluence import overlay as rollover_overlay
     from positional_adjusted_comparison import compare as compare_adjusted
@@ -363,7 +365,11 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
     pooled={v:[] for v in all_variants}
     report["structure_research"] = "Exploratory 60-session prior pivot geometry. Close-only levels are proxies. Next-close entry-zone diagnostics are descriptive, not executable fills. Separate OHLC geometry simulation uses frozen signal-day invalidation and resistance."
     report["regime_research"] = "Exploratory ablations of early positioning, using point-in-time futures-stock breadth (not NSE index). Previously inspected holdout is not fresh independent validation for these variants."
+    report["portfolio_research"]={}
+    portfolio_variants=VARIANTS+RANK_VARIANTS
+    discontinuities={(e["symbol"],e["date"]) for e in report["archive_integrity"]["events"]}
     for label,(start,end) in zip(("development","validation","holdout"), splits):
+        portfolio_signals={v:[] for v in portfolio_variants}
         trades={v:[] for v in all_variants}
         censored=defaultdict(int)
         overlap=defaultdict(int)
@@ -437,6 +443,8 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                         relative10=a["relative_return"],relative15=b["relative_return"]))
             for symbol,variant in base + extra + [(s,v) for s,v,_ in structures] + options + vol + accum + rotations + [(s,v) for s,v,_ in ranked]:
                 key=(symbol,variant)
+                if variant in portfolio_signals:
+                    portfolio_signals[variant].append(dict(symbol=symbol,signal_date=days[i]))
                 if blocked.get(key,-1)>=i:
                     overlap[variant]+=1
                     continue
@@ -477,6 +485,11 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 result["exit_policies"]=exit_paths(closes,prior,cost_pct)
                 trades[variant].append(dict(symbol=symbol,signal_date=days[i],
                     entry_date=days[i+1],last_date=days[i+16],**result))
+        report["portfolio_research"][label]={v:{
+            str(h):portfolio_simulate(days[start:end],cash[start:end],portfolio_signals[v],
+                memberships=sector_days,actions=accepted_actions,discontinuities=discontinuities,
+                holding=h,cost_pct=cost_pct,stop_pct=stop_pct,target_pct=target_pct)
+            for h in (10,15)} for v in portfolio_variants}
         leadlag_splits[label]=sector_outcomes
         sector_rollover_splits[label]=summarize_rollover(sector_rollover_outcomes)
         stock_rollover_splits[label]=dict(counts=dict(stock_rollover_counts),summary=summarize(stock_rollover_outcomes),production_certified=False)
