@@ -7,7 +7,7 @@ PUB="2026-12-11T10:00:00+00:00"
 NOW="2026-12-13T12:00:00+00:00"
 def fixture():
     meta=[("NSE Symbol","A"),("Description of presentation currency","INR"),("Level of rounding used in financial results","Lakhs"),("Reporting Type","Quarterly")]
-    fields=[("A","Date of start of reporting period","01-07-2026","01-04-2026"),("B","Date of end of reporting period","30-09-2026","30-09-2026"),("D","Nature of report standalone or consolidated","Consolidated","Consolidated"),("","Revenue from operations","1,200.25","2,400"),("16","Total profit (loss) for period","(50.00)","20"),("","Basic earnings (loss) per share from continuing and discontinued operations","-2.50","1")]
+    fields=[("Particulars","3 months/ 6 months ended (dd-mm-yyyy)","Year to date figures for current period ended (dd-mm-yyyy)"),("A","Date of start of reporting period","01-07-2026","01-04-2026"),("B","Date of end of reporting period","30-09-2026","30-09-2026"),("D","Nature of report standalone or consolidated","Consolidated","Consolidated"),("","Revenue from operations","1,200.25","2,400"),("16","Total profit (loss) for period","(50.00)","20"),("","Basic earnings (loss) per share from continuing and discontinued operations","-2.50","1")]
     def table(rows):
         return "<table>"+"".join("<tr>"+"".join("<td>"+c+"</td>" for c in row)+"</tr>" for row in rows)+"</table>"
     return (table(meta)+table(fields)).encode()
@@ -35,3 +35,26 @@ class EarningsExtractTests(unittest.TestCase):
         self.assertEqual([r["symbol"] for r in rows],["ABC"])
         self.assertEqual(d["items"],2)
         self.assertEqual(d["unmapped_or_ambiguous"],1)
+
+    def test_missing_or_ambiguous_header_rejected(self):
+        for raw in (fixture().replace(b"Particulars",b"Unknown"),fixture().replace(b"Year to date figures for current period ended (dd-mm-yyyy)",b"3 months/ 6 months ended (dd-mm-yyyy)")):
+            with self.assertRaises(ValueError):parse(raw,"A",URL,PUB,NOW)
+    def test_reordered_explicit_columns(self):
+        raw=fixture()
+        import re
+        def reverse(match):
+            cells=re.findall(b"<td>.*?</td>",match[0])
+            if len(cells)>=3:cells[-2:]=cells[-2:][::-1]
+            return b"<tr>"+b"".join(cells)+b"</tr>"
+        raw=re.sub(b"<tr>.*?</tr>",reverse,raw)
+        r=parse(raw,"A",URL,PUB,NOW)
+        self.assertEqual(r["revenue_inr"],120025000)
+        self.assertEqual(r["period_column"],"EXPLICIT_QUARTER")
+        self.assertEqual(len(r["source_sha256"]),64)
+    def test_missing_quarter_does_not_fall_back_to_ytd(self):
+        with self.assertRaises(ValueError):parse(fixture().replace(b"1,200.25",b""),"A",URL,PUB,NOW)
+    def test_unsupported_discovery_link_counts(self):
+        r=dict(source="NSE_FINANCIALS",source_url="https://nsearchives.nseindia.com/corporate/sample.pdf",symbol="A",published_at=PUB,observed_at=NOW)
+        out=collect([r],lambda _:self.fail("PDF must not be fetched by HTML parser"))
+        self.assertEqual(out["unsupported_link_types"],{"pdf":1})
+        self.assertEqual(out["attempted"],0)
