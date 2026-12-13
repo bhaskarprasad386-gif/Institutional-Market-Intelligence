@@ -42,3 +42,24 @@ class MasterValidationTests(unittest.TestCase):
         a=build(r)["models"]["BASE"]
         self.assertIn("HOLDOUT_INSUFFICIENT_SAMPLE",a["reasons"])
         self.assertIsNone(a["splits"]["holdout"]["net15"])
+
+    def test_recent_coverage_cannot_validate_earlier_splits(self):
+        r=report()
+        r["early_accumulation_timing_research"]["sector_coverage"].update(membership_sessions=5,option_sessions=5)
+        r["chronological_data_coverage"]={s:dict(sector_signal_sessions=5 if s=="holdout" else 0,
+            joint_options_sector_signal_sessions=5 if s=="holdout" else 0) for s in SPLITS}
+        a=build(r)["models"]["SECTOR_PCR"]
+        self.assertIn("DEVELOPMENT_NO_MATCHED_SECTOR_SIGNAL_DATES",a["reasons"])
+        self.assertIn("VALIDATION_NO_JOINT_OPTIONS_SECTOR_SIGNAL_DATES",a["reasons"])
+        self.assertNotIn("HOLDOUT_NO_JOINT_OPTIONS_SECTOR_SIGNAL_DATES",a["reasons"])
+    def test_independent_sector_and_option_coverage_is_not_joint_coverage(self):
+        r=report()
+        r["early_accumulation_timing_research"]["sector_coverage"].update(membership_sessions=100,option_sessions=100)
+        r["chronological_data_coverage"]={s:dict(sector_signal_sessions=50,option_signal_sessions=50,
+            joint_options_sector_signal_sessions=0) for s in SPLITS}
+        a=build(r)["models"]["SECTOR_PCR"]
+        self.assertIn("HOLDOUT_NO_JOINT_OPTIONS_SECTOR_SIGNAL_DATES",a["reasons"])
+        self.assertEqual(a["status"],"NOT_VALIDATED")
+    def test_boolean_counts_rejected(self):
+        a=build(report(sample(n=True,dates=True)))["models"]["BASE"]
+        self.assertIn("HOLDOUT_INVALID_COUNTS",a["reasons"])
