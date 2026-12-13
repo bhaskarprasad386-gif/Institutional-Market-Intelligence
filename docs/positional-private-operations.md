@@ -122,3 +122,13 @@ python scripts/nse/positional_storage_capacity.py --base public/data
 ```
 
 After workspace initialization, also pass `--workspace "$WORK"` to measure bytes still needed for the seed and compare them with filesystem free space plus the configurable reserve. Daily private sync now rejects insufficient seed capacity before import. The lower bound excludes raw recovery files, missing historical options and sectors, indexes, filesystem overhead, checkout, backups, and working memory. It is not a purchase recommendation or a full recovered-archive estimate. Measure actual authorized sample files before sizing the complete archive. CI generates only an aggregate capacity report without downloading market data.
+
+## Reviewed options-session repair
+
+If a normalized options file is corrupt or differs from the validated raw report, ordinary sync stops for review rather than overwriting it. Stop all private archive writers and independently verify the date, source permission and report completeness. Record SHA-256 digests of the exact existing normalized file and authorized local raw report. Then run:
+
+```bash
+python scripts/nse/positional_option_repair.py --workspace "$WORK" --raw "$WORK/raw/fo/2026-12-11.csv" --day 2026-12-11 --expected-old-sha256 REVIEWED_OLD_HASH --expected-source-sha256 REVIEWED_RAW_HASH --authorize-repair
+```
+
+The date and filename are illustrative; replace them and both hashes with reviewed values. A hash is a byte-identity check, not proof of source authenticity. This command takes the recovery lock, validates the raw options, preserves the original bytes under `reports/options-repair-originals/`, and atomically replaces only that existing session. The preserved bytes are included in the normal private backup. An identical valid session needs no repair. Re-run offline sync, coverage inventory and research validation afterward. No online acquisition or automatic approval is included.
