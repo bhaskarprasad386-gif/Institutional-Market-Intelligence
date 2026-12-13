@@ -42,6 +42,18 @@ jobs:
         run: python scripts/nse/positional_backtest.py --output positional-backtest-report.json
       - name: Generate offline historical recovery inventory
         run: python scripts/nse/positional_recovery_plan.py --output historical-recovery-plan.json
+      - name: Generate date-specific offline recovery checklist (no acquisition)
+        run: |
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          from scripts.nse.positional_recovery_checklist import build
+          plan=json.loads(Path("historical-recovery-plan.json").read_text())
+          # Last acquisition encountered HTTP 403; no automatic retry here.
+          report=build(plan,Path(os.environ["RUNNER_TEMP"])/"no-local-raw",blocked=True)
+          Path("historical-recovery-checklist.json").write_text(json.dumps(report,indent=2,allow_nan=False))
+          print(json.dumps(report["job_counts"]))
+          PY
       - name: Probe current F&O stock industry coverage
         run: python scripts/nse/build_fo_sector_membership.py
       - name: Build compact sector rotation research snapshot
@@ -66,6 +78,7 @@ jobs:
           path: |
             positional-backtest-report.json
             historical-recovery-plan.json
+            historical-recovery-checklist.json
             system-acceptance.json
             sector-rotation-latest.json
             sector-catalysts-latest.json
