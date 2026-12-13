@@ -63,9 +63,10 @@ def summarize(records,membership,asof):
         pos=sum(any(v>0 for v in vs) and not any(v<0 for v in vs) for vs in stock_votes.values())
         neg=sum(any(v<0 for v in vs) and not any(v>0 for v in vs) for vs in stock_votes.values())
         mixed=sum(any(v>0 for v in vs) and any(v<0 for v in vs) for vs in stock_votes.values())
+        stock_directions={s:("MIXED" if any(v>0 for v in vs) and any(v<0 for v in vs) else "POSITIVE" if any(v>0 for v in vs) else "NEGATIVE" if any(v<0 for v in vs) else "UNCHANGED") for s,vs in stock_votes.items()}
         total=sum(s==sec for s in membership.values())
         result[sec]=dict(covered_stocks=len(stock_votes),mapped_stocks=total,positive_stocks=pos,negative_stocks=neg,mixed_stocks=mixed,
-          event_count=len(events),sources=sorted({r["source"] for r in events}),
+          stock_directions=stock_directions,event_count=len(events),sources=sorted({r["source"] for r in events}),
           status="MIXED" if mixed or (pos and neg) else "POSITIVE_REVISION_WATCH" if pos>=2 else "NEGATIVE_REVISION_WATCH" if neg>=2 else "LIMITED_EVIDENCE",
           recent_events=[{k:r[k] for k in ("symbol","kind","source","source_url","published_at","metric","period","unit","old","new")} for r in sorted(events,key=lambda r:time(r["published_at"]),reverse=True)[:12]])
     return dict(asof=asof,sectors=result,rejected=rejected,limitations="Uncalibrated research context. No news headline is a verified numerical revision; missing events are not neutral evidence.")
