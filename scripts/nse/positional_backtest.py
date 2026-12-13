@@ -32,7 +32,7 @@ def quartile(values):
     return values[math.ceil(len(values) * .75) - 1] if len(values) >= 5 else None
 
 
-def futures_snapshot(rows, day):
+def futures_snapshot(rows, day, cash_spots=None):
     grouped = defaultdict(list)
     for row in rows:
         if row.get("tradeDate") == day and row.get("instrumentType") in ("STF", "FUTSTK"):
@@ -47,6 +47,8 @@ def futures_snapshot(rows, day):
         vol = [number(r.get("volume")) for r in a]
         price = [number(r.get("futuresClose")) for r in a]
         spot = number(a[0].get("spotClose"))
+        if not spot or spot <= 0:
+            spot = (cash_spots or {}).get(symbol)
         if any(v is None for v in oi + delta + vol + price) or not spot or spot <= 0:
             continue
         if any(o < 0 or o-d < 0 for o, d in zip(oi, delta)) or any(v < 0 for v in vol) or any(v <= 0 for v in price):
@@ -155,26 +157,33 @@ def load(root):
     days = [r["marketDate"] for r in items]
     if len(set(days)) != len(days):
         raise ValueError("Duplicate session dates")
-    futures, symbols = [], set()
+    futures, cash, missing = [], [], []
+    symbols = set()
+    for item in items:
+        payload = json.loads((fo / item["path"]).read_text())
+        if payload["marketDate"] != item["marketDate"]:
+            raise ValueError("Futures archive date mismatch")
+        symbols.update(row.get("symbol") for row in payload["rows"]
+                       if row.get("instrumentType") in ("STF", "FUTSTK"))
     for item in items:
         day = item["marketDate"]
         payload = json.loads((fo / item["path"]).read_text())
         if payload["marketDate"] != day:
             raise ValueError("Futures archive date mismatch")
-        snapshot = futures_snapshot(payload["rows"], day)
-        futures.append(snapshot)
-        symbols.update(snapshot)
-    cash, missing = [], []
-    for day in days:
         path = root / "nse-cash-delivery" / (day+".json")
         if not path.exists():
-            cash.append({})
+            snapshot = {}
             missing.append(day)
-            continue
-        payload = json.loads(path.read_text())
-        if payload["marketDate"] != day:
-            raise ValueError("Cash archive date mismatch")
-        cash.append(cash_snapshot(payload["rows"], day, symbols))
+        else:
+            cash_payload = json.loads(path.read_text())
+            if cash_payload["marketDate"] != day:
+                raise ValueError("Cash archive date mismatch")
+            snapshot = cash_snapshot(cash_payload["rows"], day, symbols)
+        # Legacy FO reports often do not contain an underlying price. Use
+        # only the same-session EQ cash close, never forward fill.
+        cash_spots = {symbol: row["close"] for symbol, row in snapshot.items()}
+        futures.append(futures_snapshot(payload["rows"], day, cash_spots))
+        cash.append(snapshot)
     return days, futures, cash, missing
 
 
@@ -186,6 +195,8 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
     report = {"research_only": True, "entry": "next session EQ cash close proxy",
         "cost_pct_roundtrip":cost_pct, "stop_close_pct":stop_pct, "target_close_pct":target_pct,
         "sessions":n,"first_date":days[0],"last_date":days[-1],"missing_cash_dates":missing,
+        "usable_futures_sessions":sum(bool(x) for x in futures),
+        "usable_futures_symbol_days":sum(len(x) for x in futures),
         "limitations":["Unadjusted cash closes; corporate actions not independently reconciled.",
             "No intraday high/low, open or fill simulation. Close-observed adverse move is a lower bound on intraday adverse movement.",
             "Signal observations not a capital-constrained portfolio. Thresholds are research hypotheses; no probability calibration.",
