@@ -18,6 +18,7 @@ def build(root,raw,sector):
     d=sector.get("market_date")
     base=dict(market_date=d,membership_mode=sector.get("membership_mode"),
               membership_timestamp=sector.get("membership_timestamp"),
+              membership_key=sector.get("membership_key"),
               generated_at=datetime.now(timezone.utc).isoformat(),
               status="UNAVAILABLE",sectors={},eligible_stock_options=0)
     if not d or not raw or raw.get("marketDate")!=d or raw.get("status")!="FETCHED":
