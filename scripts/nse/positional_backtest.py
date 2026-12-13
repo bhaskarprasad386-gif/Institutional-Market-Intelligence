@@ -12,6 +12,7 @@ from statistics import median, mean
 try:
     from .positional_execution import simulate, bar_valid
     from .positional_data_audit import audit as archive_audit, sensitivity as discontinuity_sensitivity
+    from .positional_oi_integrity import audit as oi_integrity_audit
     from .positional_corporate_actions import load_actions, reconcile, adjusted_path, structure_diagnostics, summarize as summarize_actions
     from .positional_statistics import path_quality, research_report
     from .positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
@@ -28,6 +29,7 @@ try:
 except ImportError:
     from positional_execution import simulate, bar_valid
     from positional_data_audit import audit as archive_audit, sensitivity as discontinuity_sensitivity
+    from positional_oi_integrity import audit as oi_integrity_audit
     from positional_corporate_actions import load_actions, reconcile, adjusted_path, structure_diagnostics, summarize as summarize_actions
     from positional_statistics import path_quality, research_report
     from positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
@@ -88,6 +90,7 @@ def futures_snapshot(rows, day, cash_spots=None):
         if oi[0] <= 0 or oi[1] <= 0 or sum(oi)-sum(delta) <= 0:
             continue
         result[symbol] = dict(expiry=a[0]["expiryDate"], expiry_set=tuple(r["expiryDate"] for r in a), futures_reference=price[0], next_expiry=a[1]["expiryDate"], next_futures_reference=price[1], oi=sum(oi),
+            contract_oi={r["expiryDate"]:dict(oi=o,delta=d,lot=number(r.get("lotSize"))) for r,o,d in zip(a,oi,delta)},
             oi_pct=100*sum(delta)/(sum(oi)-sum(delta)), near_delta=delta[0],
             deferred_delta=sum(delta[1:]), volume=sum(vol),
             roll=100*oi[1]/(oi[0]+oi[1]), full_roll=100*sum(oi[1:])/sum(oi),
@@ -255,6 +258,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
     report["archive_integrity"]=archive_audit(days,cash,futures,option_days)
     action_report,accepted_actions=reconcile(report["archive_integrity"]["events"],load_actions())
     report["corporate_action_research"]=action_report
+    report["futures_oi_integrity"]=oi_integrity_audit(days,futures,load_actions(),report["archive_integrity"]["events"])
     action_report["signal_price_structure_diagnostics"]=structure_diagnostics(days,cash,futures,accepted_actions,cost_pct)
     adjusted_outcomes={v:[] for v in all_variants}
     report["volatility_coverage"]={
