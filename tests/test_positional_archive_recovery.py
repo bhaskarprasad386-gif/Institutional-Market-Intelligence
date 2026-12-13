@@ -1,4 +1,4 @@
-import tempfile,unittest
+import tempfile,unittest,json
 from pathlib import Path
 from urllib.error import HTTPError
 from scripts.nse.positional_archive_recovery import recover,seed,source_spec
@@ -56,10 +56,26 @@ class ArchiveRecoveryTests(unittest.TestCase):
             for name in ("nse-fo-history","nse-cash-delivery"):
                 folder=base/name;folder.mkdir(parents=True)
                 (folder/"index.json").write_text("original")
-                (folder/(DAY+".json")).write_text("source")
+                (folder/(DAY+".json")).write_text(json.dumps(dict(marketDate=DAY,rows=[{"symbol":"ABC"}])))
             seed(base,target)
             p=target/"nse-cash-delivery"/(DAY+".json")
             p.write_text("supplemented")
             seed(base,target)
             self.assertEqual(p.read_text(),"supplemented")
-            self.assertEqual((base/"nse-cash-delivery"/(DAY+".json")).read_text(),"source")
+            self.assertEqual(json.loads((base/"nse-cash-delivery"/(DAY+".json")).read_text())["marketDate"],DAY)
+
+    def test_daily_sync_rebuilds_index_and_preserves_private_dates(self):
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d)/"base";target=Path(d)/"target"
+            for name in ("nse-fo-history","nse-cash-delivery"):
+                folder=base/name;folder.mkdir(parents=True)
+                (folder/(DAY+".json")).write_text(json.dumps(dict(marketDate=DAY,rows=[{"symbol":"ABC"}])))
+            seed(base,target)
+            for name in ("nse-fo-history","nse-cash-delivery"):
+                for folder,day in ((base/name,"2026-12-14"),(target/name,"2026-12-10")):
+                    (folder/(day+".json")).write_text(json.dumps(dict(marketDate=day,rows=[{"symbol":"ABC"}])))
+            seed(base,target)
+            for name in ("nse-fo-history","nse-cash-delivery"):
+                index=json.loads((target/name/"index.json").read_text())
+                self.assertEqual(index["count"],3)
+                self.assertEqual([x["marketDate"] for x in index["dates"]],["2026-12-14",DAY,"2026-12-10"])
