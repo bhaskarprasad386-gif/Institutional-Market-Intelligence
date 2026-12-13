@@ -103,7 +103,9 @@ def snapshot(rows, day, cash, futures):
         premiums=[ce.get("closePrice"),pe.get("closePrice")]
         straddle=(sum(premiums)/spot*100 if all(finite(x) and x>0 for x in premiums)
                    and ce["volume"]>0 and pe["volume"]>0 else None)
-        out[s]=dict(expiry=expiry,dte=dte,paired_strikes=len(band),
+        lots=[r.get("lotSize") for pair in band.values() for r in pair.values()]
+        lot_comparable=bool(lots) and all(finite(v) and not isinstance(v,bool) and v>0 for v in lots) and len(set(lots))==1
+        out[s]=dict(expiry=expiry,dte=dte,paired_strikes=len(band),lot_comparable=lot_comparable,
             oi_pcr=pcr,prior_same_contract_pcr=prior,pcr_change=pcr-prior,
             volume_pcr=vp/vc,call_oi_change_pct=100*dc/(c-dc),
             put_oi_change_pct=100*dp/(p-dp),call_oi=c,put_oi=p,
