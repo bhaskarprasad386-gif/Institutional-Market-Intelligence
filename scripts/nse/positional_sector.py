@@ -6,6 +6,10 @@ Current-constituent preview is separately labeled and never used in backtests.
 from collections import defaultdict
 from statistics import median, mean
 import math
+try:
+    from .positional_oi_integrity import continuity
+except ImportError:
+    from positional_oi_integrity import continuity
 
 HORIZONS=(3,5,10,20)
 VARIANTS=("sector_emerging_stock","sector_leading_stock")
@@ -41,7 +45,8 @@ def stock_features(symbol,cash_history,fo_history):
     if all(r and valid(r.get("oi")) and r.get("expiry_set") for r in f) and len({tuple(r["expiry_set"]) for r in f})==1:
         continuous=all(r["oi_pct"]>-100 and abs(r["oi"]/(1+r["oi_pct"]/100)-old["oi"])<=max(1,.005*old["oi"]) for old,r in zip(f,f[1:]))
         migration=any(r["near_delta"]<0<r["deferred_delta"] for r in f[1:])
-        if continuous and not migration:
+        contracts_ok=all(continuity(old,r)=="SAME_EXPIRY_REPORTED_OI_CONTINUOUS" for old,r in zip(f,f[1:]))
+        if continuous and contracts_ok and not migration:
             x["oi5"]=ret(f[-1]["oi"],f[0]["oi"])
             x["oi_positive_days"]=sum(r["oi_pct"]>0 for r in f[1:])
             x["basis_shift"]=f[-1]["basis"]-f[0]["basis"]
