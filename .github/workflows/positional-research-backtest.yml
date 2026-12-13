@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'scripts/nse/positional_*.py'
+      - '.github/workflows/nse-daily-fo-auto-fetch.yml'
+      - '.github/workflows/pages.yml'
       - 'scripts/nse/build_positional_sector.py'
       - 'scripts/nse/build_fo_sector_membership.py'
       - 'scripts/nse/build_sector_catalysts.py'
@@ -33,9 +35,17 @@ jobs:
       - name: Probe current F&O stock industry coverage
         run: python scripts/nse/build_fo_sector_membership.py
       - name: Build compact sector rotation research snapshot
-        run: python scripts/nse/build_positional_sector.py --output sector-rotation-latest.json
+        run: |
+          python scripts/nse/build_positional_sector.py
+          cp public/data/sector-rotation-latest.json sector-rotation-latest.json
+      - name: Generate explicit missing-options state without raw network download
+        run: python scripts/nse/build_sector_derivatives.py --raw "$RUNNER_TEMP/no-raw-options.json"
       - name: Check public catalyst source availability (no broker credentials)
-        run: python scripts/nse/build_sector_catalysts.py --sector-file sector-rotation-latest.json --output sector-catalysts-latest.json
+        run: |
+          python scripts/nse/build_sector_catalysts.py
+          cp public/data/sector-catalysts-latest.json sector-catalysts-latest.json
+      - name: Validate archived EOD research bundle before publication (read-only)
+        run: python scripts/nse/positional_eod_readiness.py
       - uses: actions/upload-artifact@v4
         with:
           name: positional-research-report
@@ -44,4 +54,6 @@ jobs:
             sector-rotation-latest.json
             sector-catalysts-latest.json
             public/data/fo-sector-membership-latest.json
+            public/data/sector-eod-readiness.json
+            public/data/sector-options-latest.json
           if-no-files-found: error
