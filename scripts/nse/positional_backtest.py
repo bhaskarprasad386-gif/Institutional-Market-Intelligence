@@ -9,6 +9,10 @@ import math
 from collections import defaultdict
 from pathlib import Path
 from statistics import median, mean
+try:
+    from .positional_execution import simulate, bar_valid
+except ImportError:
+    from positional_execution import simulate, bar_valid
 
 ROOT = Path("public/data")
 HORIZONS = (1, 3, 10, 15)
@@ -74,7 +78,7 @@ def cash_snapshot(rows, day, symbols):
         p = number(row.get("closePrice"))
         if p is None or p <= 0:
             continue
-        out[s] = dict(close=p, volume=number(row.get("tradedQuantity")),
+        out[s] = dict(close=p, open=number(row.get("openPrice")), high=number(row.get("highPrice")), low=number(row.get("lowPrice")), volume=number(row.get("tradedQuantity")),
             delivery=number(row.get("deliveryQuantity")) if row.get("deliveryQuantityStatus") == "AVAILABLE" else None)
     return {s: r for s, r in out.items() if s not in duplicates}
 
@@ -197,8 +201,11 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
         "sessions":n,"first_date":days[0],"last_date":days[-1],"missing_cash_dates":missing,
         "usable_futures_sessions":sum(bool(x) for x in futures),
         "usable_futures_symbol_days":sum(len(x) for x in futures),
+        "cash_ohlc_symbol_days":sum(bar_valid(row) for snapshot in cash for row in snapshot.values()),
+        "cash_symbol_days":sum(len(snapshot) for snapshot in cash),
+        "execution_model":"Separate next-open OHLC simulation; conservative stop-first on ambiguous bars; gap veto 1%; early failure day 3 exits next open.",
         "limitations":["Unadjusted cash closes; corporate actions not independently reconciled.",
-            "No intraday high/low, open or fill simulation. Close-observed adverse move is a lower bound on intraday adverse movement.",
+            "Close proxy and separate OHLC model are distinct. Missing OHLC is never synthesized; OHLC cannot establish actual fills or intraday event ordering.",
             "Signal observations not a capital-constrained portfolio. Thresholds are research hypotheses; no probability calibration.",
             "Missing forward paths are counted as censored, not wins. Fixed 16-session non-overlap per symbol and variant."],
         "splits":{}}
@@ -206,6 +213,8 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
         trades={v:[] for v in VARIANTS}
         censored=defaultdict(int)
         overlap=defaultdict(int)
+        execution={v:[] for v in VARIANTS}
+        execution_status={v:defaultdict(int) for v in VARIANTS}
         blocked={}
         for i in range(max(20,start),end-16):
             for symbol,variant in candidates(futures[i],futures[i-1],cash[i],cash[i-20:i]):
@@ -215,6 +224,11 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                     continue
                 blocked[key]=i+16
                 closes=[cash[j].get(symbol,{}).get("close") for j in range(i+1,i+17)]
+                bars=[cash[j].get(symbol) for j in range(i+1,i+16)]
+                fill=simulate(cash[i][symbol]["close"],bars,stop_pct,target_pct,cost_pct=cost_pct)
+                execution_status[variant][fill["status"]]+=1
+                if fill["status"]=="completed":
+                    execution[variant].append(fill)
                 result=evaluate(closes,cost_pct,stop_pct,target_pct)
                 if result is None:
                     censored[variant]+=1
@@ -223,7 +237,13 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                     entry_date=days[i+1],last_date=days[i+16],**result))
         report["splits"][label]={"from":days[start],"to":days[end-1],
             "variants":{v:dict(**summarize(trades[v]),censored=censored[v],
-                overlapping_skipped=overlap[v]) for v in VARIANTS}}
+                overlapping_skipped=overlap[v]) for v in VARIANTS},
+            "ohlc_execution":{v:dict(status_counts=dict(execution_status[v]),
+                completed=len(execution[v]),
+                mean_net=mean(x["net_return"] for x in execution[v]) if execution[v] else None,
+                win_pct=100*mean(x["net_return"]>0 for x in execution[v]) if execution[v] else None,
+                mean_known_mae=mean(x["known_mae_lower_bound"] for x in execution[v]) if execution[v] else None,
+                ambiguous_bars=sum(x["ambiguous_bar"] for x in execution[v])) for v in VARIANTS}}
     return report
 
 
