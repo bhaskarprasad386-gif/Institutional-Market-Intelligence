@@ -1,6 +1,10 @@
 """Aggregate system acceptance: distinguish executed research from certification."""
 import argparse,json
 from pathlib import Path
+try:
+    from .positional_data_readiness import build as data_readiness
+except ImportError:
+    from positional_data_readiness import build as data_readiness
 
 def build(backtest,recovery,readiness,catalysts):
     master=backtest["master_confluence_validation"]
@@ -16,7 +20,8 @@ def build(backtest,recovery,readiness,catalysts):
         "prospective_archive_execution":"NOT_VERIFIED",
         "historical_strategy_certification":"NOT_CERTIFIED",
     }
-    return dict(status="RESEARCH_ACCEPTANCE_ONLY",production_certified=False,
+    evidence=data_readiness(backtest,recovery) if "chronological_data_coverage" in backtest and "sessions" in recovery else {"status":"COVERAGE_DETAIL_UNAVAILABLE","production_certified":False}
+    return dict(data_readiness=evidence,status="RESEARCH_ACCEPTANCE_ONLY",production_certified=False,
         sessions=backtest["sessions"],checks=checks,
         recovery={k:recovery[k] for k in ("cash_recovery_sessions","missing_options_file_sessions","missing_ohlc_stock_days")},
         historical_models=master["model_count"],models_meeting_research_screen=master["screen_pass_count"],
