@@ -16,11 +16,11 @@ from datetime import date
 from pathlib import Path
 try:
     from .import_positional_archives import (private_root,read_csv,parse_cash,parse_futures,
-        parse_options,ingest,atomic_json,MAX_ARCHIVE_BYTES,MAX_CSV_BYTES)
+        parse_options,ingest,atomic_json,supplement_cash,MAX_ARCHIVE_BYTES,MAX_CSV_BYTES)
     from .positional_recovery_plan import build as inventory
 except ImportError:
     from import_positional_archives import (private_root,read_csv,parse_cash,parse_futures,
-        parse_options,ingest,atomic_json,MAX_ARCHIVE_BYTES,MAX_CSV_BYTES)
+        parse_options,ingest,atomic_json,supplement_cash,MAX_ARCHIVE_BYTES,MAX_CSV_BYTES)
     from positional_recovery_plan import build as inventory
 
 CASH="https://nsearchives.nseindia.com/products/content/"
@@ -71,6 +71,15 @@ def seed(base,target):
             except ValueError:continue
             output=dest/path.name
             if output.is_symlink():raise ValueError("Symlink destination unsupported")
+            if name=="nse-cash-delivery" and output.exists():
+                # Future daily collectors may contain OHLC absent in our older
+                # private copy. Supplement only exact same-date/symbol/close.
+                raw=path.read_bytes()
+                incoming=json.loads(raw)
+                existing=json.loads(output.read_text())
+                filled,conflicts=supplement_cash(existing,incoming,hashlib.sha256(raw).hexdigest())
+                if conflicts:raise ValueError("Baseline cash supplement conflicts: "+path.name)
+                if filled:atomic_json(output,existing)
             if not output.exists():
                 obj=json.loads(path.read_text())
                 if obj.get("marketDate")!=path.stem or not isinstance(obj.get("rows"),list) or not obj["rows"]:
@@ -104,6 +113,9 @@ def recover(plan,source,authorized=False,max_requests=4,fetcher=fetch,pause=time
             if row.get(flag):jobs.append((day,kind))
     jobs=sorted(set(jobs),key=lambda j:(j[0],j[1]=="cash"),reverse=True)
     results=[];requests=0;blocked=False
+    legacy=[(d,k) for d,k in jobs if k=="fo" and d<"2024-07-08"]
+    jobs=[(d,k) for d,k in jobs if (d,k) not in legacy]
+    for d,k in legacy:results.append(dict(date=d,kind=k,status="LEGACY_OFFLINE_REQUIRED"))
     for day,kind in jobs:
         url,suffix,limit=source_spec(day,kind)
         folder=source/kind;folder.mkdir(parents=True,exist_ok=True)
@@ -139,7 +151,7 @@ def recover(plan,source,authorized=False,max_requests=4,fetcher=fetch,pause=time
         finally:
             if temp is not None:temp.unlink(missing_ok=True)
     return dict(status="SOURCE_ACCESS_BLOCKED" if blocked else "BOUNDED_BATCH_COMPLETE",
-        requests=requests,total_planned=len(jobs),results=results,
+        requests=requests,total_planned=len(jobs)+len(legacy),legacy_offline_required=len(legacy),results=results,
         limitations="Known UDiFF endpoint only; legacy sources offline. No access-control retries or public data publication.")
 
 def main():
