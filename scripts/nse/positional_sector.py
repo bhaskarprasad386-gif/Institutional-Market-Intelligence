@@ -63,6 +63,21 @@ def classify(x):
     return "NEUTRAL"
 
 
+def rotation_watch(x):
+    """Descriptive rotation priority, not a calibrated probability."""
+    if x["phase"]=="LEADING":
+        return "LEADER_ACCELERATING" if x["acceleration"]>=.75 else "LEADER_FADING" if x["acceleration"]<=-.75 else "LEADER_STEADY"
+    if x["phase"]=="EMERGING":
+        return "EARLY_ROTATION_WATCH"
+    if x["phase"]=="WEAKENING":
+        return "LEADERSHIP_LOSS_WATCH"
+    if x["phase"]=="LAGGING":
+        return "LAGGING_NO_CONFIRMATION"
+    if x["relative"][5]>0 and x["acceleration"]>=.75 and x["rank_improvement"]>=1 and x["breadth5"]>=.6:
+        return "REACCELERATION_WATCH"
+    return "NO_CLEAR_ROTATION"
+
+
 def snapshot(membership,cash_history,fo_history,min_members=5,min_market=30):
     """Equal-stock robust sector medians vs broad eligible stock universe.
 
@@ -117,6 +132,8 @@ def snapshot(membership,cash_history,fo_history,min_members=5,min_market=30):
         x["rank_improvement"]=rank-x["relative5_rank"]
     for rank,(sector,x) in enumerate(sorted(result.items(),key=lambda t:(-t[1]["acceleration"],t[0])),1):
         x["acceleration_rank"]=rank
+    for x in result.values():
+        x["rotation_watch"]=rotation_watch(x)
     return result,features
 
 
