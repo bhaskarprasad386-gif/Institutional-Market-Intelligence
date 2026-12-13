@@ -1,4 +1,4 @@
-import unittest
+import unittest,copy
 from scripts.nse.positional_data_audit import audit,sensitivity
 from scripts.nse.positional_backtest import cash_snapshot
 from scripts.nse.import_positional_archives import supplement_cash
@@ -31,11 +31,17 @@ class HistoricalIntegrityTests(unittest.TestCase):
         c=dict(a,symbol="C",openPrice=99,highPrice=101,lowPrice=98)
         old=dict(marketDate=a["tradeDate"],rows=[a,b,c])
         src=dict(marketDate=a["tradeDate"],rows=[dict(a,openPrice=99,highPrice=101,lowPrice=98,deliveryQuantity=999),dict(b,closePrice=90,openPrice=90,highPrice=91,lowPrice=89),dict(c,highPrice=102)])
-        self.assertEqual(supplement_cash(old,src,"abc"),(1,2))
-        self.assertEqual(a["ohlcSupplementSha256"],"abc")
-        self.assertEqual(a["deliveryQuantity"],20)
-        self.assertNotIn("openPrice",b)
-        self.assertEqual(c["highPrice"],101)
+        original=copy.deepcopy(old)
+        self.assertEqual(supplement_cash(old,src,"abc"),(0,2))
+        self.assertEqual(old,original)
+        # A reviewed conflict-free source must still recover exact matches.
+        src["rows"]=[src["rows"][0],b,c]
+        self.assertEqual(supplement_cash(old,src,"abc"),(1,0))
+        restored=old["rows"][0]
+        self.assertEqual(restored["ohlcSupplementSha256"],"abc")
+        self.assertEqual(restored["deliveryQuantity"],20)
+        self.assertNotIn("openPrice",old["rows"][1])
+        self.assertEqual(old["rows"][2]["highPrice"],101)
     def test_supplement_rejects_duplicate_or_date_mismatch(self):
         a=dict(symbol="A",tradeDate="2026-12-11",series="EQ",closePrice=100)
         old=dict(marketDate=a["tradeDate"],rows=[a])
