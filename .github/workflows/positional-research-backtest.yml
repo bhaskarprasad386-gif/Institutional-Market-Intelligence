@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/nse/positional_*.py'
       - 'scripts/nse/build_positional_sector.py'
+      - 'scripts/nse/build_sector_catalysts.py'
       - 'src/modules/flows/SectorRotation.tsx'
       - 'scripts/nse/import_positional_archives.py'
       - 'scripts/nse/fetch_cash_delivery.py'
@@ -28,10 +29,13 @@ jobs:
         run: python scripts/nse/positional_backtest.py --output positional-backtest-report.json
       - name: Build compact sector rotation research snapshot
         run: python scripts/nse/build_positional_sector.py --output sector-rotation-latest.json
+      - name: Check public catalyst source availability (no broker credentials)
+        run: python scripts/nse/build_sector_catalysts.py --output sector-catalysts-latest.json
       - uses: actions/upload-artifact@v4
         with:
           name: positional-research-report
           path: |
             positional-backtest-report.json
             sector-rotation-latest.json
+            sector-catalysts-latest.json
           if-no-files-found: error
