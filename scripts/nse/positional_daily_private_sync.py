@@ -11,22 +11,27 @@ try:
     from .positional_recovery_plan import build as inventory
     from .positional_calendar_integrity import compare
     from .import_positional_archives import atomic_json
+    from .positional_storage_capacity import measure
 except ImportError:
     from positional_private_preflight import preflight
     from positional_recovery_batch import run
     from positional_recovery_plan import build as inventory
     from positional_calendar_integrity import compare
     from import_positional_archives import atomic_json
+    from positional_storage_capacity import measure
 
 def sync(repo,workspace,authorized=False,min_free_gib=5,calendar=None):
     if not authorized:raise ValueError("Private storage authorization required")
     p=preflight(repo,workspace,initialize=False,min_free_gib=min_free_gib)
     if p["status"]!="PRIVATE_WORKSPACE_READY":
         return dict(status=p["status"],network_requests=0,production_certified=False)
+    capacity=measure(repo/"public/data",workspace,min_free_gib)
+    if capacity["status"]!="SEED_CAPACITY_LOWER_BOUND_MET":
+        return dict(status=capacity["status"],capacity=capacity,network_requests=0,production_certified=False)
     # Never resume an access-denied source in a scheduled operation.
     report=run(repo/"public/data",workspace,offline_only=True)
     data=dict(status=report["status"],observed_at=datetime.now(timezone.utc).isoformat(),
-        recovery=report,network_requests=0,production_certified=False)
+        recovery=report,capacity=capacity,network_requests=0,production_certified=False)
     if report["status"]=="OFFLINE_IMPORT_COMPLETE":
         root=workspace/"normalized"
         coverage=inventory(root)
