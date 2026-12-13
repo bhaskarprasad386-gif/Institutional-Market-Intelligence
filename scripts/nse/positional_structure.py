@@ -71,7 +71,7 @@ def structure(history, current, cost_pct=.3):
     risk = 100*(p-invalidation)/p
     room = 100*(resistance-p)/p if resistance is not None else None
     rr = (room-cost_pct)/(risk+cost_pct) if room is not None else None
-    upper = min(p+.5*noise, (resistance+2*invalidation)/3) if resistance is not None else p+.5*noise
+    upper = min(p+.5*noise, (resistance+2*invalidation)/(3*(1+cost_pct/100))) if resistance is not None else p+.5*noise
     breakout = closes[-2] <= recent_high < p <= recent_high+.75*noise
     trend = p > median(closes[-21:-1]) > median(closes[-41:-21])
     pullback = (trend and p>closes[-2] and p-support<=1.5*noise and p<recent_high)
@@ -118,6 +118,8 @@ def entry_geometry_at_price(g, entry, cost_pct=.3):
         return "INVALIDATED"
     if entry>g["max_entry"]:
         return "CHASE"
+    if 100*(entry-g["invalidation"])/entry > 3:
+        return "RISK_TOO_WIDE"
     if g["resistance"] is None:
         return "NO_KNOWN_RESISTANCE"
     risk=entry-g["invalidation"]+entry*cost_pct/100
