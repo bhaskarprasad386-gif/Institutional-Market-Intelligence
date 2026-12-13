@@ -12,7 +12,7 @@ from statistics import median, mean
 try:
     from .positional_execution import simulate, bar_valid
     from .positional_data_audit import audit as archive_audit, sensitivity as discontinuity_sensitivity
-    from .positional_corporate_actions import load_actions, reconcile, adjusted_path, summarize as summarize_actions
+    from .positional_corporate_actions import load_actions, reconcile, adjusted_path, structure_diagnostics, summarize as summarize_actions
     from .positional_statistics import path_quality, research_report
     from .positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
     from .positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
@@ -28,7 +28,7 @@ try:
 except ImportError:
     from positional_execution import simulate, bar_valid
     from positional_data_audit import audit as archive_audit, sensitivity as discontinuity_sensitivity
-    from positional_corporate_actions import load_actions, reconcile, adjusted_path, summarize as summarize_actions
+    from positional_corporate_actions import load_actions, reconcile, adjusted_path, structure_diagnostics, summarize as summarize_actions
     from positional_statistics import path_quality, research_report
     from positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
     from positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
@@ -255,6 +255,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
     report["archive_integrity"]=archive_audit(days,cash,futures,option_days)
     action_report,accepted_actions=reconcile(report["archive_integrity"]["events"],load_actions())
     report["corporate_action_research"]=action_report
+    action_report["signal_price_structure_diagnostics"]=structure_diagnostics(days,cash,futures,accepted_actions,cost_pct)
     adjusted_outcomes={v:[] for v in all_variants}
     report["volatility_coverage"]={
         "model_symbol_days":sum(bool(x.get("volatility_model")) for d in option_days if d for x in d.values()),
