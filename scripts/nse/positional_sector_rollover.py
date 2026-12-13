@@ -42,7 +42,7 @@ def profiles(days,futures,events,requested):
             h.append((i,roll,spread))
             if day in requested and rp is not None and cp is not None:
                 out[s]=dict(roll_percentile=rp,cost_percentile=cp,roll=roll,
-                    cost=spread,state=state,bucket=k,prior_observations=len(h)-1)
+                    cost=spread,state=state,bucket=k,expiry=f["expiry"],prior_observations=len(h)-1)
         if day in requested:result[day]=out
     return result
 
