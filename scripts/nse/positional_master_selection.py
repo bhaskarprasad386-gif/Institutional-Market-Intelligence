@@ -46,6 +46,11 @@ def build(sector,technical,fundamental,asof,cost=.3):
             reasons=[]
             if not matched:reasons.append("UNMATCHED_EOD_BUNDLE")
             if b.get("status")!="RESEARCH_ELIGIBLE":reasons.append("BASE_NOT_ELIGIBLE")
+            persistence=sector.get("rotation_persistence",{}).get(name,{}).get("state")
+            if persistence in ("LEADERSHIP_LOSS_WATCH","EXHAUSTION_WATCH","PERSISTENT_WEAKNESS"):
+                reasons.append("SECTOR_LEADERSHIP_EXHAUSTION")
+            elif persistence not in ("EARLY_ROTATION_WATCH","PERSISTENT_STRENGTH"):
+                reasons.append("SECTOR_PERSISTENCE_UNCONFIRMED")
             if a.get("status")!="ROLLOVER_OPTIONS_RESEARCH_WATCH":reasons.append("ROLLOVER_OPTIONS_UNCONFIRMED")
             if z.get("status")!="MULTI_LAYER_RESEARCH_WATCH":reasons.append("FUNDAMENTAL_UNCONFIRMED")
             if a.get("status")=="OPTIONS_CONFLICT" or z.get("status")=="FUNDAMENTAL_CONFLICT":
@@ -64,7 +69,7 @@ def build(sector,technical,fundamental,asof,cost=.3):
             status=("CONFLICT" if "CONFLICT" in reasons else "MASTER_RESEARCH_WATCH" if not reasons else "WATCH_ONLY")
             counts[status]+=1
             rows.append(dict(symbol=s,base_rank=b.get("rank"),status=status,reasons=reasons,
-                technical_status=a.get("status","MISSING"),fundamental_status=z.get("status","MISSING"),
+                sector_persistence=persistence or "MISSING",technical_status=a.get("status","MISSING"),fundamental_status=z.get("status","MISSING"),
                 ownership_status="NOT_INTEGRATED",breakout_quality_status="NOT_INTEGRATED",
                 production_eligible=False))
         rows.sort(key=lambda r:(r["status"]!="MASTER_RESEARCH_WATCH",r["base_rank"] if type(r["base_rank"])==int else 10**9,r["symbol"]))
