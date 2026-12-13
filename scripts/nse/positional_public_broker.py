@@ -1,0 +1,46 @@
+"""Free public broker-news discovery using GDELT DOC, not broker research access.
+Publish only link metadata and discovery tags, never article text or inferred ratings.
+Data attribution: The GDELT Project, https://www.gdeltproject.org/.
+"""
+import json
+import re
+from datetime import datetime,timezone,timedelta
+from urllib.parse import urlencode,urlparse
+try:
+    from .positional_catalysts import time
+except ImportError:
+    from positional_catalysts import time
+
+BROKERS=("Jefferies","Morgan Stanley","Goldman Sachs","JPMorgan","JP Morgan","UBS","Citi","CLSA","Macquarie","Nomura","HSBC")
+QUERY='('+' OR '.join('"'+b+'"' for b in BROKERS)+') (India OR Indian) sourcelang:english'
+URL="https://api.gdeltproject.org/api/v2/doc/doc?"+urlencode(dict(query=QUERY,mode="artlist",format="json",maxrecords=250,timespan="3d",sort="datedesc"))
+
+def parse(payload,aliases,now):
+    cutoff=time(now)
+    rows={}
+    articles=payload.get("articles")
+    if not isinstance(articles,list):
+        raise ValueError("Missing GDELT articles")
+    for a in articles:
+        if not isinstance(a,dict): continue
+        title=str(a.get("title","")).casefold()
+        brokers=[b for b in BROKERS if re.search(r"(?<!\w)"+re.escape(b.casefold())+r"(?!\w)",title)]
+        if not brokers: continue
+        try:
+            seen=datetime.strptime(a["seendate"],"%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+            u=urlparse(a["url"])
+            if u.scheme!="https" or not u.hostname or u.username or u.password or not cutoff-timedelta(days=3)<=seen<=cutoff: continue
+        except (ValueError,KeyError,TypeError): continue
+        symbols=sorted({s for name,s in aliases.items() if re.search(r"(?<!\w)"+re.escape(name)+r"(?!\w)",title)})
+        # GDELT first-seen is NOT the publication timestamp. No sentiment derived.
+        url=u._replace(fragment="").geturl()
+        rows[url]=dict(source="GDELT",publisher=u.hostname,source_url=url,seen_at=seen.isoformat(),
+                       observed_at=now,brokers=brokers,symbols=symbols,kind="PUBLIC_BROKER_MENTION")
+    return sorted(rows.values(),key=lambda r:r["seen_at"],reverse=True)[:100]
+
+def collect(fetcher,aliases,now):
+    try:
+        rows=parse(json.loads(fetcher(URL)),aliases,now)
+        return dict(status="FETCHED",matched=len(rows),records=rows,attribution="The GDELT Project",attribution_url="https://www.gdeltproject.org/",limitations="News links only. Coverage is incomplete; seen time is not publication time. No verified ratings, EPS or guidance inferred.")
+    except Exception as exc:
+        return dict(status="UNAVAILABLE",matched=0,records=[],error_type=type(exc).__name__,attribution="The GDELT Project",attribution_url="https://www.gdeltproject.org/")
