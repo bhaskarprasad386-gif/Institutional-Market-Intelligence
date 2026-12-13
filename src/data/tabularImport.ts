@@ -19,7 +19,16 @@ function readWorkbook(bytes: ArrayBuffer): Promise<unknown[][]> {
 
 function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
-  let row: string[] = [], cell = "", quoted = false;
+  let row: string[] = [], cell = "", quoted = false, cells = 0;
+  function pushCell() {
+    if (row.length >= MAX_COLUMNS || ++cells > MAX_CELLS) throw new Error("CSV exceeds column or cell budget.");
+    row.push(cell); cell = "";
+  }
+  function pushRow() {
+    if (!row.some(value => value.trim() !== "")) return;
+    if (rows.length >= MAX_IMPORT_ROWS + 1) throw new Error("CSV exceeds row budget.");
+    rows.push(row);
+  }
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (quoted) {
@@ -27,17 +36,17 @@ function parseCsv(text: string): string[][] {
       else if (ch === '"') quoted = false;
       else cell += ch;
     } else if (ch === '"') quoted = true;
-    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === ",") { pushCell(); }
     else if (ch === "\n" || ch === "\r") {
       if (ch === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell); cell = "";
-      if (row.some(value => value.trim() !== "")) rows.push(row);
+      pushCell();
+      pushRow();
       row = [];
     } else cell += ch;
   }
   if (quoted) throw new Error("CSV में closing quote नहीं मिला।");
-  row.push(cell);
-  if (row.some(value => value.trim() !== "")) rows.push(row);
+  pushCell();
+  pushRow();
   return rows;
 }
 
