@@ -91,12 +91,12 @@ def parse_futures(payload, day):
     return result
 
 
-def parse_options(payload, day):
+def parse_options(payload, day, stock_only=False):
     result, seen = [], set()
     for raw in csv.DictReader(io.StringIO(payload.decode("utf-8-sig"))):
         r=normalize(raw)
         kind=pick(r,"fininstrmtp","instrument").upper()
-        if kind not in ("STO","OPTSTK","IDO","OPTIDX"):
+        if kind not in (("STO","OPTSTK") if stock_only else ("STO","OPTSTK","IDO","OPTIDX")):
             continue
         symbol=pick(r,"tckrsymb","symbol").upper()
         trade=date(pick(r,"bizdt","timestamp","trddt"))
