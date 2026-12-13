@@ -1,6 +1,7 @@
 import unittest
 from scripts.nse.positional_fundamental_leaders import summarize_leading,revision_momentum
 from scripts.nse.positional_sector_leadlag import report
+from scripts.nse.positional_catalysts import direction
 
 NOW="2026-12-13T12:00:00+00:00"
 MEM={"A":"IT","B":"IT","C":"IT"}
@@ -55,3 +56,10 @@ class FundamentalLeaderTests(unittest.TestCase):
         self.assertFalse(x["production_certified"])
     def test_no_history(self):
         self.assertEqual(report({})["status"],"INSUFFICIENT_HISTORY")
+
+    def test_lower_credit_cost_guidance_is_favorable(self):
+        a=growth(kind="GUIDANCE_REVISION",old=2,new=1.5,metric="CREDIT_COST",favorable_direction="LOWER")
+        self.assertEqual(direction(a),.5)
+        a.pop("favorable_direction")
+        with self.assertRaises(ValueError):
+            direction(a)
