@@ -132,3 +132,47 @@ def structure_diagnostics(days,cash,futures,accepted,cost_pct=.3):
                     raw_status=x,adjusted_status=y,adjusted_geometry=b))
     return dict(counts=dict(counters),examples=examples,production_certified=False,
         limitations="Partial verified ledger, causal cash price geometry only; no adjusted quantities, derivatives, entry fills, or new selected trades.")
+
+
+def cash_participation_window(symbol,days,rows,accepted):
+    """Split/bonus-equivalent cash share units, diagnostic only.
+
+    Historical price / factor and quantity * factor preserve the approximate
+    cash traded value. Fractional equivalent share units are not actual trades.
+    """
+    adjusted,applied=signal_window(symbol,days,rows,accepted)
+    factor=1.0
+    for i in range(len(days)-1,-1,-1):
+        row=adjusted[i]
+        if row is not None:
+            for k in ("volume","delivery"):
+                if row.get(k) is not None:row[k]*=factor
+        if days[i] in applied:factor*=accepted[(symbol,days[i])]["factor"]
+    return adjusted,applied
+
+
+def participation_diagnostics(days,cash,futures,accepted):
+    """Compare cash-only features around known actions; never adjust futures OI."""
+    try:
+        from .positional_accumulation import cash_features
+    except ImportError:
+        from positional_accumulation import cash_features
+    from collections import Counter
+    counts=Counter();examples=[]
+    symbols={s for s,_ in accepted}
+    for i in range(25,len(days)):
+        for s in symbols:
+            if s not in futures[i]:continue
+            rows=[d.get(s) for d in cash[i-25:i+1]]
+            normalized,applied=cash_participation_window(s,days[i-25:i+1],rows,accepted)
+            if not applied:continue
+            a=cash_features(rows[:-1],rows[-1])
+            b=cash_features(normalized[:-1],normalized[-1])
+            counts["affected_stock_days"]+=1
+            counts["raw_features_available"]+=bool(a)
+            counts["adjusted_features_available"]+=bool(b)
+            if b and not a:
+                counts["recovered_cash_features"]+=1
+                if len(examples)<20:examples.append(dict(symbol=s,signal_date=days[i],applied_ex_dates=applied,features=b))
+    return dict(counts=dict(counts),examples=examples,production_certified=False,
+        limitations="Partial verified split/bonus adjustment of cash-only features. Approximate price times quantity, not actual traded value. No adjusted futures OI or strategy selection.")
