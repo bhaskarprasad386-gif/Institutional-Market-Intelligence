@@ -8,6 +8,7 @@ def fixture():
     g=dict(source="OHLC_PIVOTS",reference=100,invalidation=98,resistance=107,max_entry=101,risk_pct=2)
     s=dict(market_date="2026-12-11",membership_key="k",membership_mode="OBSERVED",
         rotation_persistence={"TECH":{"state":"EARLY_ROTATION_WATCH"}},
+        breakout_quality={"TECH":{"A":{"status":"PASS"}}},
         sectors={"TECH":{"symbols":["A"]}},stock_ranking={"TECH":[dict(symbol="A",rank=1,status="RESEARCH_ELIGIBLE",geometry=g)]})
     t=dict(market_date=s["market_date"],membership_key="k",options_matched=True,
         sectors={"TECH":[dict(symbol="A",status="ROLLOVER_OPTIONS_RESEARCH_WATCH")]})
@@ -20,7 +21,7 @@ class MasterSelectionTests(unittest.TestCase):
         a=r["sectors"]["TECH"][0]
         self.assertEqual(a["status"],"MASTER_RESEARCH_WATCH")
         self.assertFalse(a["production_eligible"])
-        self.assertEqual(a["ownership_status"],"NOT_INTEGRATED")
+        self.assertEqual(a["ownership_status"],"PRIVATE_OVERLAY_REQUIRED")
     def test_unmatched_or_conflicting_sources(self):
         s,t,f=fixture();t["membership_key"]="different"
         self.assertEqual(build(s,t,f,NOW)["status"],"UNMATCHED_EOD_BUNDLE")
@@ -44,6 +45,15 @@ class MasterSelectionTests(unittest.TestCase):
         s.pop("rotation_persistence")
         a=build(s,t,f,NOW)["sectors"]["TECH"][0]
         self.assertIn("SECTOR_PERSISTENCE_UNCONFIRMED",a["reasons"])
+    def test_breakout_quality_required(self):
+        s,t,f=fixture()
+        for status in ("MISSING_EVIDENCE","REJECTED","NO_ACCUMULATION_SETUP"):
+            s["breakout_quality"]["TECH"]["A"]["status"]=status
+            a=build(s,t,f,NOW)["sectors"]["TECH"][0]
+            self.assertEqual(a["status"],"WATCH_ONLY")
+            self.assertIn("BREAKOUT_QUALITY_"+status,a["reasons"])
+        s.pop("breakout_quality")
+        self.assertIn("BREAKOUT_QUALITY_MISSING",build(s,t,f,NOW)["sectors"]["TECH"][0]["reasons"])
 class StressTests(unittest.TestCase):
     def test_fixed_costs_and_cash_accounting(self):
         from datetime import date,timedelta
