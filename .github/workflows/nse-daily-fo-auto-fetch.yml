@@ -51,6 +51,9 @@ jobs:
         run: python scripts/nse/build_sector_catalysts.py
       - name: Verify matched EOD dates and report source degradation
         run: python scripts/nse/positional_eod_readiness.py
+      - name: Persist first same-day derived intelligence observation (authorized redistribution only)
+        if: ${{ vars.POSITIONAL_DERIVED_HISTORY_PUBLIC_AUTHORIZED == 'true' }}
+        run: python scripts/nse/positional_intelligence_archive.py --archive public/data/positional-intelligence-observations --authorize-storage --authorize-public-redistribution
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -65,6 +68,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add public/data/nse-fo-latest.json public/data/nse-fo-history/ public/data/nse-cash-delivery/ public/data/bank-market-daily.json public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json public/data/sector-options-latest.json public/data/fo-sector-membership-latest.json public/data/sector-rotation-latest.json public/data/sector-catalysts-latest.json public/data/sector-eod-readiness.json
           if compgen -G 'public/data/fo-sector-observations/*.json' > /dev/null; then git add -A -- public/data/fo-sector-observations/; fi
+          if [ "${{ vars.POSITIONAL_DERIVED_HISTORY_PUBLIC_AUTHORIZED }}" = "true" ] && compgen -G 'public/data/positional-intelligence-observations/*.json' > /dev/null; then git add -- public/data/positional-intelligence-observations/; fi
           if git diff --cached --quiet; then
             echo "NSE archive is already up to date."
           else
