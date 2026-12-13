@@ -4,6 +4,7 @@ No downloads. Current classification is a preview, never historical evidence.
 """
 import argparse
 import json
+import hashlib
 from pathlib import Path
 try:
     from .positional_backtest import cash_snapshot, futures_snapshot
@@ -60,7 +61,9 @@ def build(root):
         stamp=p.get("updatedAt")
         minimum=3
     sectors,features=snapshot(membership,cash,futures,min_members=minimum)
+    cohort_key=hashlib.sha256(json.dumps({k:x["symbols"] for k,x in sectors.items()},sort_keys=True,separators=(",",":")).encode()).hexdigest()
     return dict(status="RESEARCH_ONLY" if sectors else "INSUFFICIENT_COVERAGE",
+        membership_key=cohort_key,
         market_date=day,membership_mode=mode,membership_timestamp=stamp,
         mapped_fo_stocks=len(symbols&set(membership)),eligible_market_stocks=len(features),
         sectors=sectors,limitations="Equal-stock median, not index performance. Current membership preview covers only a subset. OI and delivery are not verified fund flows. Phase labels are uncalibrated hypotheses.")
