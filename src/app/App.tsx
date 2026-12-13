@@ -7,6 +7,8 @@ import { mapFuturesRows } from "../modules/fo/mapping";
 import { calculateFoMetrics, calculateRolloverFromRows, calculateHistoricalRolloverContextFromMetrics, classifyPriceOi } from "../modules/fo/analytics";
 import type { FoMetrics, RolloverMetric, HistoricalRolloverContext } from "../modules/fo/types";
 import RolloverAnalysis from "../modules/fo/RolloverAnalysis";
+import SectorRotation from "../modules/flows/SectorRotation";
+import MasterIntelligence from "../modules/flows/MasterIntelligence";
 import { calculateSectorMetrics, calculateInstitutionalFlow, validateDeliveryObservation } from "../modules/flows/analytics";
 import { mapSectorRows, mapDeliveryRows, mapInstitutionalFlowRows } from "../modules/flows/mapping";
 import type { SectorMetric, DeliveryObservation, InstitutionalFlowMetric } from "../modules/flows/types";
@@ -171,6 +173,8 @@ export default function App() {
       <button className={activeView==="banks"?"active":""} onClick={()=>setActiveView("banks")}>Banking Stocks</button>
       <button className={activeView==="nifty50"?"active":""} onClick={()=>setActiveView("nifty50")}>NIFTY 50 Stock Intelligence</button>
       <button className={activeView==="eod"?"active":""} onClick={()=>setActiveView("eod")}>Equity EOD Import</button>
+      <button className={activeView==="sector-rotation"?"active":""} onClick={()=>setActiveView("sector-rotation")}>Sector Rotation PRO</button>
+      <button className={activeView==="master-intelligence"?"active":""} onClick={()=>setActiveView("master-intelligence")}>Master Stock Intelligence</button>
       <button className={activeView==="flows"?"active":""} onClick={()=>setActiveView("flows")}>Sector / Delivery / FII-DII</button>
       <button className={activeView==="options"?"active":""} onClick={()=>setActiveView("options")}>Options Analytics</button>
       <button className={activeView==="research"?"active":""} onClick={()=>setActiveView("research")}>Broker & Company Research</button>
@@ -198,6 +202,8 @@ export default function App() {
     {activeView === "futures" && (
     <section className="panel"><p className="eyebrow">F&O INTELLIGENCE · BATCH 3</p><h2>Futures OI / Cost of Carry Import</h2><p className="muted">Official NSE F&O UDiFF Common Bhavcopy रोज़ अपने-आप fetch होता है। नीचे का scanner latest published market date से auto-populate होता है; manual CSV/XLSX केवल fallback है। यह EOD data है, live feed नहीं।</p><div className="notice" role="status">{nseAutoStatus}</div><label className="file-picker">Select futures CSV / Excel<input type="file" accept=".csv,.xlsx,.xls" onChange={e=>setFoFile(e.target.files?.[0]??null)}/></label><button disabled={!foFile||!source.trim()||!marketDate||busy} onClick={async()=>{if(!foFile)return;setBusy(true);try{const parsed=await readTabularFile(foFile);const mapped=mapFuturesRows(parsed.rows);const valid=mapped.rows.filter(row=>row.tradeDate===marketDate);const rejected=mapped.rejected.length+mapped.rows.length-valid.length;if(!valid.length){setMessage("कोई valid futures row नहीं मिली; headers और selected market date जाँचें।");return;}const metrics=valid.map(calculateFoMetrics);const saved=await saveImportedRows(valid as unknown as Record<string,unknown>[],foFile.name,source,marketDate);setImports(current=>[saved,...current].slice(0,20));setFoMetrics(metrics);setRolloverMetrics(calculateRolloverFromRows(valid));setMessage(`F&O import: ${valid.length} rows saved; ${rejected} rejected (including date mismatch). Status: Imported / unverified.`);setFoFile(null);}catch(error){setMessage(error instanceof Error?error.message:"F&O import failed.");}finally{setBusy(false);}}}>Validate and import futures data</button>{foMetrics.length>0&&<><h3>Calculated futures metrics</h3><div className="table-wrap"><table><thead><tr><th>Symbol</th><th>Expiry</th><th>Futures − Spot</th><th>Price change %</th><th>Build-up signal</th><th>Annualized CoC %</th><th>OI</th><th>OI change %</th><th>Days to expiry</th></tr></thead><tbody>{foMetrics.slice(0,50).map((m,i)=><tr key={m.symbol+i}><td>{m.symbol}</td><td>{m.expiryDate}</td><td>{m.basis.toFixed(2)}</td><td>{m.priceChangePct?.toFixed(2)??"—"}</td><td>{m.priceChangePct!==undefined&&m.oiChangePct!==undefined?classifyPriceOi(m.priceChangePct,m.oiChangePct).replaceAll("_"," "):"Insufficient history"}</td><td>{m.costOfCarryAnnualizedPct?.toFixed(2)??"—"}</td><td>{m.openInterest.toLocaleString()}</td><td>{m.oiChangePct?.toFixed(2)??"—"}</td><td>{m.daysToExpiry}</td></tr>)}</tbody></table></div>{rolloverMetrics.length>0&&<RolloverAnalysis rows={rolloverMetrics} historical={historicalRollover} historyStatus={rolloverHistoryStatus} />}</>}</section>
     )}
+    {activeView === "sector-rotation" && <SectorRotation />}
+    {activeView === "master-intelligence" && <MasterIntelligence />}
     {activeView === "flows" && (
     <section className="panel">
       <p className="eyebrow">SECTOR / DELIVERY / INSTITUTIONAL · BATCH 4</p><h2>Sector Rotation, Delivery & Institutional Flows</h2>

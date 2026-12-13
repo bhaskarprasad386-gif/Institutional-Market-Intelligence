@@ -12,7 +12,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: nse-daily-data-pages
+  group: pages
   cancel-in-progress: false
 
 jobs:
@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Fetch official NSE F&O UDiFF EOD bhavcopy
-        run: python scripts/nse/fetch_fo_bhavcopy.py
+        run: python scripts/nse/fetch_fo_bhavcopy.py --options-output "$RUNNER_TEMP/stock-options-eod.json"
       - name: Fetch official NSE cash-market delivery and closing-price report
         run: python scripts/nse/fetch_cash_delivery.py
       - name: Build daily banking SMA and delivery snapshot
@@ -38,17 +38,27 @@ jobs:
         run: python scripts/nse/build_nifty50_eod.py
       - name: Build compact full-history rollover metrics
         run: python scripts/nse/build_rollover_history.py
-      - name: Commit dated NSE history archive
+      - name: Refresh stock industry classification from public constituent file
+        run: python scripts/nse/build_fo_sector_membership.py
+      - name: Build compact positional sector research snapshot
+        run: python scripts/nse/build_positional_sector.py
+      - name: Build compact stock options sector summary
+        run: python scripts/nse/build_sector_derivatives.py --raw "$RUNNER_TEMP/stock-options-eod.json"
+      - name: Refresh free broker coverage, official filings and optional authorized facts
+        env:
+          CATALYST_FACTS_URL: ${{ secrets.CATALYST_FACTS_URL }}
+          CATALYST_FACTS_TOKEN: ${{ secrets.CATALYST_FACTS_TOKEN }}
+        run: python scripts/nse/build_sector_catalysts.py
+      - name: Verify matched EOD dates and report source degradation
+        run: python scripts/nse/positional_eod_readiness.py
+      - name: Persist first same-day derived intelligence observation (authorized redistribution only)
+        if: ${{ vars.POSITIONAL_DERIVED_HISTORY_PUBLIC_AUTHORIZED == 'true' }}
+        run: python scripts/nse/positional_intelligence_archive.py --archive public/data/positional-intelligence-observations --authorize-storage --authorize-public-redistribution
+      - name: Record first master candidate observation and evaluate matured outcomes (authorized redistribution only)
+        if: ${{ vars.POSITIONAL_CANDIDATE_HISTORY_PUBLIC_AUTHORIZED == 'true' }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/nse-fo-latest.json public/data/nse-fo-history/ public/data/nse-cash-delivery/ public/data/bank-market-daily.json public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json
-          if git diff --cached --quiet; then
-            echo "NSE archive is already up to date."
-          else
-            git commit -m "data: archive NSE F&O bhavcopy [skip ci]"
-            git push
-          fi
+          python scripts/nse/positional_prospective.py --archive public/data/positional-candidate-observations --authorize-storage --authorize-public-redistribution
+          python scripts/nse/positional_prospective.py --archive public/data/positional-candidate-observations --evaluate --output public/data/positional-candidate-outcomes.json --authorize-storage --authorize-public-redistribution
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -57,6 +67,26 @@ jobs:
         run: npm install
       - name: Build app with daily NSE data
         run: npm run build
+      - name: Commit verified EOD snapshots and archive after successful app build
+        env:
+          DERIVED_HISTORY_AUTHORIZED: ${{ vars.POSITIONAL_DERIVED_HISTORY_PUBLIC_AUTHORIZED }}
+          CANDIDATE_HISTORY_AUTHORIZED: ${{ vars.POSITIONAL_CANDIDATE_HISTORY_PUBLIC_AUTHORIZED }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/nse-fo-latest.json public/data/nse-fo-history/ public/data/nse-cash-delivery/ public/data/bank-market-daily.json public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json public/data/sector-options-latest.json public/data/fo-sector-membership-latest.json public/data/sector-rotation-latest.json public/data/sector-catalysts-latest.json public/data/sector-eod-readiness.json
+          if compgen -G 'public/data/fo-sector-observations/*.json' > /dev/null; then git add -A -- public/data/fo-sector-observations/; fi
+          if [ "$DERIVED_HISTORY_AUTHORIZED" = "true" ] && compgen -G 'public/data/positional-intelligence-observations/*.json' > /dev/null; then git add -- public/data/positional-intelligence-observations/; fi
+          if [ "$CANDIDATE_HISTORY_AUTHORIZED" = "true" ]; then
+            if compgen -G 'public/data/positional-candidate-observations/*.json' > /dev/null; then git add -- public/data/positional-candidate-observations/; fi
+            if [ -f public/data/positional-candidate-outcomes.json ]; then git add -- public/data/positional-candidate-outcomes.json; fi
+          fi
+          if git diff --cached --quiet; then
+            echo "NSE archive is already up to date."
+          else
+            git commit -m "data: archive NSE F&O bhavcopy [skip ci]"
+            git push
+          fi
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

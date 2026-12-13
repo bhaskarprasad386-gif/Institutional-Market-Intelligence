@@ -1,0 +1,131 @@
+name: Positional Research Backtest
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/nse/positional_*.py'
+      - 'scripts/nse/verified_corporate_actions.json'
+      - '.github/workflows/nse-daily-fo-auto-fetch.yml'
+      - '.github/workflows/pages.yml'
+      - 'scripts/nse/build_positional_sector.py'
+      - 'scripts/nse/build_fo_sector_membership.py'
+      - 'scripts/nse/build_sector_catalysts.py'
+      - 'scripts/nse/build_sector_derivatives.py'
+      - 'scripts/nse/fetch_fo_bhavcopy.py'
+      - 'src/modules/flows/SectorRotation.tsx'
+      - 'src/modules/flows/MasterIntelligence.tsx'
+      - 'src/app/App.tsx'
+      - 'scripts/nse/import_positional_archives.py'
+      - 'scripts/nse/fetch_cash_delivery.py'
+      - 'tests/test_positional_*.py'
+      - '.github/workflows/positional-research-backtest.yml'
+  workflow_dispatch:
+    inputs:
+      recovery_pilot:
+        description: "Only after source access is confirmed: run bounded NSE recovery in ephemeral storage"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate positional research calculations
+        run: python -m unittest discover -s tests -p "test_positional_*.py" -v
+      - name: Backtest complete archived sessions
+        run: python scripts/nse/positional_backtest.py --output positional-backtest-report.json
+      - name: Measure historical archive storage footprint without downloading
+        run: python scripts/nse/positional_storage_capacity.py --output historical-storage-capacity.json
+      - name: Generate offline historical recovery inventory
+        run: python scripts/nse/positional_recovery_plan.py --output historical-recovery-plan.json
+      - name: Generate date-specific offline recovery checklist (no acquisition)
+        run: |
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          from scripts.nse.positional_recovery_checklist import build
+          plan=json.loads(Path("historical-recovery-plan.json").read_text())
+          # Last acquisition encountered HTTP 403; no automatic retry here.
+          report=build(plan,Path(os.environ["RUNNER_TEMP"])/"no-local-raw",blocked=True)
+          Path("historical-recovery-checklist.json").write_text(json.dumps(report,indent=2,allow_nan=False))
+          print(json.dumps(report["job_counts"]))
+          PY
+      - name: Probe current F&O stock industry coverage
+        run: python scripts/nse/build_fo_sector_membership.py
+      - name: Build compact sector rotation research snapshot
+        run: |
+          python scripts/nse/build_positional_sector.py
+          cp public/data/sector-rotation-latest.json sector-rotation-latest.json
+      - name: Generate explicit missing-options state without raw network download
+        run: python scripts/nse/build_sector_derivatives.py --raw "$RUNNER_TEMP/no-raw-options.json"
+      - name: Check one reviewed official quarterly filing (read-only diagnostic)
+        run: python scripts/nse/positional_earnings_probe.py
+      - name: Check public catalyst source availability (no broker credentials)
+        run: |
+          python scripts/nse/build_sector_catalysts.py
+          cp public/data/sector-catalysts-latest.json sector-catalysts-latest.json
+      - name: Validate archived EOD research bundle before publication (read-only)
+        run: python scripts/nse/positional_eod_readiness.py
+      - name: Generate consolidated system research acceptance
+        run: python scripts/nse/positional_system_acceptance.py --backtest positional-backtest-report.json --recovery historical-recovery-plan.json --readiness public/data/sector-eod-readiness.json --catalysts sector-catalysts-latest.json --output system-acceptance.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: positional-research-report
+          path: |
+            positional-backtest-report.json
+            historical-recovery-plan.json
+            historical-storage-capacity.json
+            historical-recovery-checklist.json
+            system-acceptance.json
+            sector-rotation-latest.json
+            sector-catalysts-latest.json
+            public/data/fo-sector-membership-latest.json
+            public/data/sector-eod-readiness.json
+            public/data/sector-options-latest.json
+          if-no-files-found: error
+
+  recovery-pilot:
+    if: github.event_name == 'workflow_dispatch' && inputs.recovery_pilot == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Recover up to twenty-five recent cash and options session pairs
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/nse-recovery.XXXXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          python scripts/nse/positional_recovery_batch.py --base public/data --workspace "$work" --authorize-acquisition --max-batches 5 --requests-per-batch 10
+          python scripts/nse/positional_backtest.py --root "$work/normalized" --output "$work/backtest.json" > "$work/backtest.log"
+          python - "$work/backtest.json" <<'PY'
+          import json,sys
+          from pathlib import Path
+          r=json.loads(Path(sys.argv[1]).read_text())
+          from scripts.nse.positional_recovered_validation import summarize
+          print(json.dumps(summarize(r),indent=2,allow_nan=False))
+          research=r["early_accumulation_timing_research"]
+          print(json.dumps(dict(
+              sessions=r["sessions"],
+              cash_ohlc_symbol_days=r["cash_ohlc_symbol_days"],
+              options_coverage=r["options_coverage"],
+              model_observations={label:{name:row["n"] for group in
+                ("variants","guarded_variants","sector_variants","migration_variants")
+                for name,row in split.get(group,{}).items()}
+                for label,split in research["splits"].items()},
+              master_screen_pass_count=r["master_confluence_validation"]["screen_pass_count"],
+              production_certified=False,
+              raw_data_published=False
+          ),indent=2))
+          PY

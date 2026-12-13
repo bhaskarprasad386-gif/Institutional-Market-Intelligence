@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -41,6 +41,9 @@ jobs:
             git commit -m "data: persist verified NIFTY 50 constituent snapshot [skip ci]"
             git push origin HEAD:main
           fi
+      - name: Reuse validated EOD snapshots or build local preview without new source requests
+        run: |
+          python scripts/nse/positional_eod_readiness.py --reuse-or-preview
       - name: Set up Node
         uses: actions/setup-node@v4
         with:

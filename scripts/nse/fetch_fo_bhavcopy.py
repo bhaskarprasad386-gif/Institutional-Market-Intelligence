@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Fetch official NSE F&O UDiFF EOD bhavcopy and publish latest + dated history."""
+import argparse
 import csv
 import datetime as dt
 import io
+import hashlib
 import json
 import sys
 import time
@@ -20,6 +22,8 @@ HEADERS = {
     "Accept": "application/zip,application/octet-stream,*/*",
     "Referer": "https://www.nseindia.com/",
 }
+MAX_ZIP_BYTES=32*1024*1024
+MAX_CSV_BYTES=160*1024*1024
 FUTURES_INSTRUMENT_TYPES = {"IDF", "STF", "FUTIDX", "FUTSTK"}
 
 
@@ -46,19 +50,22 @@ def parse_date(value):
     return ""
 
 
-def fetch_for_date(day):
+def fetch_for_date(day, options_output=None):
     stamp = day.strftime("%Y%m%d")
     filename = f"BhavCopy_NSE_FO_0_0_0_{stamp}_F_0000.csv.zip"
     url = f"{BASE}/{filename}"
     request = urllib.request.Request(url, headers=HEADERS)
     with urllib.request.urlopen(request, timeout=45) as response:
-        payload = response.read()
+        payload = response.read(MAX_ZIP_BYTES+1)
+    if len(payload)>MAX_ZIP_BYTES:raise ValueError("F&O archive exceeds size bound")
     if not payload.startswith(b"PK"):
         raise ValueError(f"NSE returned a non-ZIP response for {stamp}")
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         csv_names = [name for name in archive.namelist() if name.lower().endswith(".csv")]
-        if not csv_names:
-            raise ValueError(f"No CSV found inside NSE archive for {stamp}")
+        if len(csv_names)!=1:
+            raise ValueError(f"Expected exactly one CSV in NSE archive for {stamp}")
+        if archive.getinfo(csv_names[0]).file_size>MAX_CSV_BYTES:
+            raise ValueError("F&O CSV exceeds decompression bound")
         with archive.open(csv_names[0]) as handle:
             text = io.TextIOWrapper(handle, encoding="utf-8-sig", newline="")
             reader = csv.DictReader(text)
@@ -121,6 +128,27 @@ def fetch_for_date(day):
             f"NSE archive {stamp} contained no valid index/stock futures rows; "
             f"diagnostics={json.dumps(diagnostics, separators=(',', ':'))}"
         )
+    if options_output is not None:
+        # Reuse the same downloaded ZIP; never issue a second NSE request.
+        # Raw stock options stay outside public/ and are not committed.
+        try:
+            if {r["tradeDate"] for r in rows}!={day.isoformat()}:
+                raise ValueError("Futures date mismatch")
+            try:
+                from .import_positional_archives import parse_options
+            except ImportError:
+                from import_positional_archives import parse_options
+            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                option_rows=parse_options(archive.read(csv_names[0]),day.isoformat(),stock_only=True)
+            result=dict(marketDate=day.isoformat(),sourceUrl=url,sourceSha256=hashlib.sha256(payload).hexdigest(),
+                observedAt=dt.datetime.now(dt.timezone.utc).isoformat(),status="FETCHED",rows=option_rows)
+        except (ValueError,KeyError,TypeError,zipfile.BadZipFile) as exc:
+            result=dict(marketDate=day.isoformat(),sourceUrl=url,status="UNAVAILABLE",error_type=type(exc).__name__,rows=[])
+        options_output.parent.mkdir(parents=True,exist_ok=True)
+        tmp=options_output.with_suffix(".tmp")
+        tmp.write_text(json.dumps(result,separators=(",",":"),allow_nan=False),encoding="utf-8")
+        tmp.replace(options_output)
+        print("Stock option capture:",result["status"],"|",len(result["rows"]),"rows")
     return filename, rows
 
 
@@ -164,15 +192,24 @@ def publish_dataset(filename, rows):
 
 
 def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--options-output",type=Path,default=None)
+    args=parser.parse_args()
+    if args.options_output and "public" in args.options_output.resolve().parts:
+        parser.error("Raw option capture must stay outside public/")
     today = dt.datetime.now(dt.timezone.utc).date()
     errors = []
     for offset in range(0, 8):
         day = today - dt.timedelta(days=offset)
         try:
-            filename, rows = fetch_for_date(day)
+            filename, rows = fetch_for_date(day, args.options_output)
             publish_dataset(filename, rows)
             return
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, zipfile.BadZipFile) as exc:
+        except urllib.error.HTTPError as exc:
+            errors.append(f"{day.isoformat()}: {exc}")
+            if exc.code in (401,403,429):break
+            time.sleep(2)
+        except (urllib.error.URLError, TimeoutError, ValueError, zipfile.BadZipFile) as exc:
             errors.append(f"{day.isoformat()}: {exc}")
             time.sleep(2)
     print("Unable to fetch a valid NSE F&O UDiFF bhavcopy:\n" + "\n".join(errors), file=sys.stderr)

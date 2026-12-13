@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "coverage": "Partial manually verified NSE circulars; not a complete corporate action archive",
+  "records": [
+    {
+      "symbol": "BPCL",
+      "ex_date": "2024-06-21",
+      "kind": "BONUS",
+      "factor": 2,
+      "published_date": "2024-06-11",
+      "circular": "NSE/FAOP/62411",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP62411.pdf"
+    },
+    {
+      "symbol": "HINDPETRO",
+      "ex_date": "2024-06-21",
+      "kind": "BONUS",
+      "factor": 1.5,
+      "published_date": "2024-06-11",
+      "circular": "NSE/FAOP/62411",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP62411.pdf"
+    },
+    {
+      "symbol": "DRREDDY",
+      "ex_date": "2024-10-28",
+      "kind": "SPLIT",
+      "factor": 5,
+      "published_date": "2024-10-08",
+      "circular": "NSE/FAOP/64435",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP64435.pdf"
+    },
+    {
+      "symbol": "RELIANCE",
+      "ex_date": "2024-10-28",
+      "kind": "BONUS",
+      "factor": 2,
+      "published_date": "2024-10-18",
+      "circular": "NSE/FAOP/64621",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP64621.pdf"
+    },
+    {
+      "symbol": "WIPRO",
+      "ex_date": "2024-12-03",
+      "kind": "BONUS",
+      "factor": 2,
+      "published_date": "2024-12-02",
+      "circular": "NSE/FAOP/65352",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP65352.pdf"
+    },
+    {
+      "symbol": "NMDC",
+      "ex_date": "2024-12-27",
+      "kind": "BONUS",
+      "factor": 3,
+      "published_date": "2024-12-26",
+      "circular": "NSE/FAOP/65815",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP65815.pdf"
+    },
+    {
+      "symbol": "SHRIRAMFIN",
+      "ex_date": "2025-01-10",
+      "kind": "SPLIT",
+      "factor": 5,
+      "published_date": "2024-12-24",
+      "circular": "NSE/FAOP/65774",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP65774.pdf"
+    },
+    {
+      "symbol": "IGL",
+      "ex_date": "2025-01-31",
+      "kind": "BONUS",
+      "factor": 2,
+      "published_date": "2025-01-22",
+      "circular": "NSE/FAOP/66244",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP66244.pdf"
+    },
+    {
+      "symbol": "NAUKRI",
+      "ex_date": "2025-05-07",
+      "kind": "SPLIT",
+      "factor": 5,
+      "published_date": "2025-04-17",
+      "circular": "NSE/FAOP/67593",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP67593.pdf"
+    },
+    {
+      "symbol": "COFORGE",
+      "ex_date": "2025-06-04",
+      "kind": "SPLIT",
+      "factor": 5,
+      "published_date": "2025-06-03",
+      "circular": "NSE/FAOP/68346",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP68346.pdf"
+    },
+    {
+      "symbol": "BAJFINANCE",
+      "ex_date": "2025-06-16",
+      "kind": "SPLIT_AND_BONUS",
+      "factor": 10,
+      "published_date": "2025-06-10",
+      "circular": "NSE/FAOP/68462",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP68462.pdf",
+      "components": {
+        "split_factor": 2,
+        "bonus_factor": 5
+      }
+    },
+    {
+      "symbol": "HDFCBANK",
+      "ex_date": "2025-08-26",
+      "kind": "BONUS",
+      "factor": 2,
+      "published_date": "2025-08-25",
+      "circular": "NSE/FAOP/69840",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP69840.pdf"
+    }
+  ]
+}
