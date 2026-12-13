@@ -12,6 +12,7 @@ from statistics import median, mean
 try:
     from .positional_execution import simulate, bar_valid
     from .positional_data_audit import audit as archive_audit, sensitivity as discontinuity_sensitivity
+    from .positional_corporate_actions import load_actions, reconcile, adjusted_path, summarize as summarize_actions
     from .positional_statistics import path_quality, research_report
     from .positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
     from .positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
@@ -27,6 +28,7 @@ try:
 except ImportError:
     from positional_execution import simulate, bar_valid
     from positional_data_audit import audit as archive_audit, sensitivity as discontinuity_sensitivity
+    from positional_corporate_actions import load_actions, reconcile, adjusted_path, summarize as summarize_actions
     from positional_statistics import path_quality, research_report
     from positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
     from positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
@@ -251,6 +253,9 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
         realized_context(snapshot,cash[i],cash[max(0,i-20):i])
         option_days.append(snapshot)
     report["archive_integrity"]=archive_audit(days,cash,futures,option_days)
+    action_report,accepted_actions=reconcile(report["archive_integrity"]["events"],load_actions())
+    report["corporate_action_research"]=action_report
+    adjusted_outcomes={v:[] for v in all_variants}
     report["volatility_coverage"]={
         "model_symbol_days":sum(bool(x.get("volatility_model")) for d in option_days if d for x in d.values()),
         "skew_symbol_days":sum(x.get("volatility_model",{}).get("wing_skew_vol_points") is not None for d in option_days if d for x in d.values()),
@@ -385,6 +390,10 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 if result is None:
                     censored[variant]+=1
                     continue
+                adjusted,applied=adjusted_path(symbol,days[i+1:i+17],closes,accepted_actions)
+                adjusted_result=evaluate(adjusted,cost_pct,stop_pct,target_pct) if adjusted else None
+                if adjusted_result is not None:
+                    adjusted_outcomes[variant].append(dict(raw_r15=result["r15"],adjusted_r15=adjusted_result["r15"],adjusted_large_jump=adjusted_result["large_jump"],action_count=len(applied)))
                 prior=[cash[j].get(symbol,{}).get("close") for j in range(i-20,i+1)]
                 result["exit_policies"]=exit_paths(closes,prior,cost_pct)
                 trades[variant].append(dict(symbol=symbol,signal_date=days[i],
@@ -414,6 +423,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
     report["sector_rotation_research"]=sector_report
     report["accumulation_research"]["coverage"]=dict(accumulation_coverage)
     report["statistical_research"]=research_report(days,pooled,cost_pct)
+    report["corporate_action_research"]["forward_close_diagnostics"]={v:summarize_actions(rows) for v,rows in adjusted_outcomes.items()}
     report["unreconciled_price_sensitivity"]={v:discontinuity_sensitivity(rows) for v,rows in pooled.items()}
     report["exit_policy_research"]={v:summarize_exits(rows) for v,rows in pooled.items()}
     report["exposure_diagnostics"]={v:exposure_diagnostic(rows) for v,rows in pooled.items()}
