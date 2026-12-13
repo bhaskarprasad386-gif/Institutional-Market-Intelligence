@@ -11,11 +11,11 @@ from datetime import date
 try:
     from .positional_backtest import load
     from .positional_data_audit import valid
-    from .import_positional_archives import private_root
+    from .import_positional_archives import private_root,validated_option_rows
 except ImportError:
     from positional_backtest import load
     from positional_data_audit import valid
-    from import_positional_archives import private_root
+    from import_positional_archives import private_root,validated_option_rows
 
 def plan(days,cash,futures,option_dates):
     if len(days)!=len(cash) or len(days)!=len(futures) or days!=sorted(set(days)):
@@ -50,14 +50,11 @@ def option_inventory(root,days):
     usable=set();invalid=[]
     for d in days:
         p=root/"nse-options-history"/(d+".json")
-        if not p.exists():continue
+        if not p.exists() and not p.is_symlink():continue
         try:
+            if p.is_symlink():raise ValueError("Option session symlink unsupported")
             x=json.loads(p.read_text())
-            rows=x["rows"]
-            if x["marketDate"]!=d or not isinstance(rows,list) or not rows:
-                raise ValueError("Missing/mismatched option observations")
-            if any(r.get("tradeDate")!=d for r in rows) or not any(r.get("instrumentType") in ("STO","OPTSTK") for r in rows):
-                raise ValueError("Wrong date or no stock option records")
+            validated_option_rows(x,d)
             usable.add(d)
         except (OSError,ValueError,KeyError,TypeError,AttributeError):invalid.append(d)
     return usable,invalid
