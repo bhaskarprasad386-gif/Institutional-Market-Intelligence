@@ -25,7 +25,10 @@ function catalystAlignment(phase:string,c?:CatalystSector) {
   if (c.status==="POSITIVE_REVISION_WATCH") return "EARLY CATALYST WATCH";
   return c.status.replace(/_/g," ");
 }
-type CatalystSnapshot = {asof:string;sectors:Record<string,CatalystSector>;sources:Record<string,{status:string;matched?:number;received?:number}>;discovery_count:number;discovery:{symbol:string;source:string;source_url:string;published_at:string}[]};
+type LeadingLayer = {covered_stocks?:number;positive_stocks?:number;negative_stocks?:number;mixed_stocks?:number;status?:string;median_5d_pct?:number;source_count?:number};
+type RevisionMomentum = {recent_stocks:number;prior_stocks:number;recent_balance:number|null;prior_balance:number|null;acceleration:number|null};
+type LeadingSector = {mapped_stocks:number;layers:Record<string,LeadingLayer>};
+type CatalystSnapshot = {fundamental_leaders?:{sectors:Record<string,LeadingSector>;rejected:number;conflicting_disclosures:number};revision_momentum?:Record<string,RevisionMomentum>;asof:string;sectors:Record<string,CatalystSector>;sources:Record<string,{status:string;matched?:number;received?:number}>;discovery_count:number;discovery:{symbol:string;source:string;source_url:string;published_at:string}[]};
 const phases = ["LEADING", "EMERGING", "WEAKENING", "LAGGING", "NEUTRAL"];
 const colors: Record<string,string> = { LEADING: "#16a34a", EMERGING: "#0891b2", WEAKENING: "#d97706", LAGGING: "#dc2626", NEUTRAL: "#64748b" };
 
@@ -82,6 +85,13 @@ export default function SectorRotation() {
     {catalysts && <><div style={{display:"flex",gap:12,flexWrap:"wrap"}}>{Object.entries(catalysts.sources).map(([k,v])=><span key={k}><strong>{k}</strong>: {v.status}{v.matched!==undefined ? " ("+v.matched+" matched)" : ""}</span>)}</div>
       {Object.entries(catalysts.sectors).map(([name,x])=><details key={name}><summary>{name}: {x.status.replace(/_/g," ")}</summary><div style={{overflowX:"auto"}}><table><thead><tr><th>Stock</th><th>Source / published</th><th>Metric / period</th><th>Previous → revised</th></tr></thead><tbody>{x.recent_events.map((e,i)=><tr key={i}><td>{e.symbol}</td><td><a href={e.source_url} target="_blank" rel="noreferrer">{e.source}</a><br/>{e.published_at}</td><td>{e.kind} · {e.metric} · {e.period}</td><td>{e.old} → {e.new} {e.unit}</td></tr>)}</tbody></table></div></details>)}
       <details><summary>Official filing discovery ({catalysts.discovery_count}) — not verified revisions</summary>{catalysts.discovery.map((e,i)=><p key={i}>{e.symbol} · {e.published_at} · <a href={e.source_url} target="_blank" rel="noreferrer">{e.source}</a></p>)}</details></>}
+    <h3>Fundamental Leading Indicators</h3>
+    <p className="muted">30-day verified disclosures; revision acceleration compares recent 10 days with the preceding 20 days. Coverage is not a measure of total fund flows.</p>
+    {catalysts && <div style={{overflowX:"auto"}}><table><thead><tr><th>Sector</th><th>Evidence layer</th><th>Covered stocks</th><th>Positive / negative / mixed</th><th>Context</th></tr></thead><tbody>
+      {Object.entries(catalysts.fundamental_leaders?.sectors??{}).flatMap(([name,x])=>Object.entries(x.layers).map(([kind,l])=><tr key={name+kind}><td>{name}</td><td>{kind.replace(/_/g," ")}</td><td>{l.covered_stocks===undefined?"—":l.covered_stocks+"/"+x.mapped_stocks}</td><td>{l.positive_stocks===undefined?"—":l.positive_stocks+" / "+l.negative_stocks+" / "+l.mixed_stocks}</td><td>{l.median_5d_pct===undefined?l.status?.replace(/_/g," "):signed(l.median_5d_pct)+"% · "+l.source_count+" sources"}</td></tr>))}
+      {Object.entries(catalysts.revision_momentum??{}).map(([name,x])=><tr key={name+"revision"}><td>{name}</td><td>EPS / Guidance Revision Momentum</td><td>{x.recent_stocks} recent / {x.prior_stocks} prior</td><td>—</td><td>{x.acceleration===null?"Insufficient history":signed(x.acceleration*100)+" pp balance change"}</td></tr>)}
+    </tbody></table></div>}
+    {(!catalysts || (!Object.keys(catalysts.fundamental_leaders?.sectors??{}).length&&!Object.keys(catalysts.revision_momentum??{}).length))&&<p className="muted">No verified leading-indicator facts available. Authorized feed may be unconfigured.</p>}
     <p className="muted">Missing broker access or missing facts are not a neutral or positive rating. Verified revisions are a separate evidence layer, not a calibrated forecast.</p>
     {rows.length===0 && <p className="muted">No sectors with adequate coverage for this view.</p>}
     <p className="muted">RS and acceleration are percentage-point differences versus the eligible stock universe. Rank change compares the current and prior five-session windows using the same cohort. {data?.limitations ?? ""} Neither a phase label nor a supported status is a validated prediction or trade recommendation.</p>
