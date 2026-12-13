@@ -8,7 +8,7 @@ def fixture():
     g=dict(source="OHLC_PIVOTS",reference=100,invalidation=98,resistance=107,max_entry=101)
     sector=dict(market_date=DAY,membership_key=KEY,sectors={"TECH":{"symbols":["A"]}},
         stock_ranking={"TECH":[dict(symbol="A",status="RESEARCH_ELIGIBLE",geometry=g)]})
-    cat=dict(master_selection=dict(market_date=DAY,membership_key=KEY,asof=DAY+"T13:00:00Z",
+    cat=dict(master_selection=dict(market_date=DAY,membership_key=KEY,asof=DAY+"T13:00:00Z",status="RESEARCH_ONLY",production_certified=False,
         sectors={"TECH":[dict(symbol="A",status="MASTER_RESEARCH_WATCH")]}))
     manifest=dict(market_date=DAY,status="RESEARCH_READY",observed_at=DAY+"T13:30:00Z",
         hashes={k:"b"*64 for k in (*REQUIRED,"nse-cash-delivery/"+DAY+".json")})
@@ -57,3 +57,11 @@ class ProspectiveTests(unittest.TestCase):
         self.assertEqual(x["horizons"]["3"]["status"],"UNRESOLVED_ACTION_OR_JUMP")
     def test_storage_opt_in(self):
         self.assertEqual(capture(Path("/missing"),Path("/missing"),NOW)["status"],"DISABLED_STORAGE_AUTHORIZATION_REQUIRED")
+
+    def test_unmatched_bundle_does_not_freeze_empty_candidate_day(self):
+        s,c,m=fixture()
+        c["master_selection"]["status"]="UNMATCHED_EOD_BUNDLE"
+        c["master_selection"]["sectors"]={}
+        record,status=build(s,c,m,NOW)
+        self.assertIsNone(record)
+        self.assertEqual(status,"MASTER_EVIDENCE_UNCONFIRMED")
