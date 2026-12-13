@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       recovery_pilot:
-        description: "Run up to fifty authorized NSE archive downloads and recovered-data backtest in ephemeral storage"
+        description: "Only after source access is confirmed: run bounded NSE recovery in ephemeral storage"
         type: boolean
         default: false
 permissions:
@@ -70,28 +70,17 @@ jobs:
           if-no-files-found: error
 
   recovery-pilot:
+    if: github.event_name == 'workflow_dispatch' && inputs.recovery_pilot == true
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Check explicit recovery pilot selection
-        id: selected
-        env:
-          MANUAL_PILOT: ${{ inputs.recovery_pilot || false }}
-        run: |
-          if [ "$MANUAL_PILOT" = "true" ] || [ "$(git log -1 --format=%s)" = "Research: execute fifty-request recovery and split execution audit" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/setup-python@v5
-        if: steps.selected.outputs.enabled == 'true'
         with:
           python-version: '3.12'
       - name: Recover up to twenty-five recent cash and options session pairs
-        if: steps.selected.outputs.enabled == 'true'
         shell: bash
         run: |
           set -euo pipefail
