@@ -38,7 +38,7 @@ def build(sector,records,asof):
             if r["symbol"] not in membership:continue
             trade=date.fromisoformat(r["period"])
             pub,obs=time(r["published_at"]),time(r["observed_at"])
-            if not cutoff.date()-timedelta(days=30)<=trade<=date.fromisoformat(day) or not pub<=obs<=cutoff:continue
+            if not date.fromisoformat(day)-timedelta(days=30)<=trade<=date.fromisoformat(day) or not pub<=obs<=cutoff:continue
             if pub.astimezone(IST).date()<trade:raise ValueError("Publication predates trade")
             if r.get("actor_classification")!="UNCLASSIFIED_DISCLOSED_CLIENT":raise ValueError("Unexpected client classification")
             buy,sell=r.get("disclosed_buy_value"),r.get("disclosed_sell_value")
