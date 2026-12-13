@@ -24,7 +24,59 @@ GUARDED_ARMS=("TRIGGER_PARTICIPATION_GUARD","TRIGGER_PERSISTENT_ROLLOVER",
 SECTOR_ARMS=("PRE_EMERGING_LEADER","TRIGGER_EMERGING_LEADER","PRE_LEADING_SECTOR",
              "TRIGGER_LEADING_SECTOR","SECTOR_FADING_CONTROL",
              "SECTOR_ALIGNED_ROLLOVER","SECTOR_ALIGNED_ROLLOVER_PCR")
-ALL_ARMS=ARMS+GUARDED_ARMS+SECTOR_ARMS
+MIGRATION_ARMS=("EARLY_ROTATION_PAIR","ROTATION_PAIR_DELIVERY_DIVERGENCE",
+                "ROTATION_PAIR_ROLLOVER_ACCELERATION")
+ALL_ARMS=ARMS+GUARDED_ARMS+SECTOR_ARMS+MIGRATION_ARMS
+
+def migration_context(symbol,features,membership,universe,current_roll,prior_roll):
+    """Cross-sector relative rotation proxies, not observed capital transfers."""
+    own=membership.get(symbol)
+    if not own or symbol not in features:return None,"MISSING_CANDIDATE"
+    broad=[x for t,x in features.items() if t!=symbol]
+    if len(broad)<30 or len(broad)<.7*max(1,len(universe)-1):
+        return None,"INSUFFICIENT_MARKET"
+    market=median(x["ret5"] for x in broad)
+    old_market=median(x["previous5"] for x in broad)
+    groups=defaultdict(list)
+    for t in universe:
+        name=membership.get(t)
+        if t!=symbol and isinstance(name,str) and name.strip():groups[name].append(t)
+    sectors={}
+    for name,members in groups.items():
+        cohort=[t for t in members if t in features]
+        if len(cohort)<4 or len(cohort)<.7*len(members):continue
+        peers=[features[t] for t in cohort]
+        rel=median(x["ret5"] for x in peers)-market
+        old=median(x["previous5"] for x in peers)-old_market
+        breadth=mean(x["ret5"]>market for x in peers)
+        delivery=mean(x["delivery"] for x in peers)
+        shifts=[]
+        for t in cohort:
+            a,b=prior_roll.get(t),current_roll.get(t)
+            if not a or not b or not a.get("expiry") or not a.get("bucket"):continue
+            if (a["expiry"],a["bucket"])!=(b.get("expiry"),b.get("bucket")):continue
+            x,y=a.get("roll_percentile"),b.get("roll_percentile")
+            if not all(isinstance(v,(int,float)) and not isinstance(v,bool) and isfinite(v) and 0<=v<=100 for v in (x,y)):continue
+            shifts.append(y-x)
+        roll_shift=median(shifts) if len(shifts)>=3 and len(shifts)>=.6*len(cohort) else None
+        sectors[name]=dict(relative=rel,old=old,acceleration=rel-old,breadth=breadth,
+            delivery=delivery,roll_shift=roll_shift,covered=len(cohort))
+    receiver=sectors.get(own)
+    if not receiver:return None,"INSUFFICIENT_RECEIVER"
+    if len(sectors)<2:return None,"INSUFFICIENT_SECTORS"
+    if not (receiver["old"]<=0 and receiver["relative"]>=.5 and
+            receiver["acceleration"]>=.75 and receiver["breadth"]>=.6 and receiver["delivery"]>=.4):
+        return None,"RECEIVER_NOT_EMERGING"
+    donors=[(name,x) for name,x in sectors.items() if name!=own and
+        x["old"]>0 and x["relative"]<=0 and x["acceleration"]<=-.75 and x["breadth"]<=.4]
+    if not donors:return None,"NO_FADING_SECTOR"
+    donor_name,donor=min(donors,key=lambda a:(a[1]["acceleration"],a[0]))
+    delivery_divergence=receiver["delivery"]-donor["delivery"]
+    a,b=receiver["roll_shift"],donor["roll_shift"]
+    roll_aligned=a is not None and b is not None and a>=5 and b<=-5
+    return dict(receiver=own,donor=donor_name,receiver_acceleration=receiver["acceleration"],
+        donor_acceleration=donor["acceleration"],delivery_divergence=delivery_divergence,
+        rollover_aligned=roll_aligned,rollover_covered=a is not None and b is not None),"OK"
 
 def rotation_features(window,universe,day_start,day_end,boundaries):
     """Same stock cohort over both five-session windows; action-aware."""
@@ -246,6 +298,15 @@ def run(days,cash,futures,actions,events,cost=.3,memberships=None,option_days=No
                         if persistent=="PASS":
                             arms.append(SECTOR_ARMS[5])
                             if opt=="SUPPORTIVE":arms.append(SECTOR_ARMS[6])
+                if ctx and ctx["stock_relative5"]>=.5 and g["state"]=="PRE":
+                    migration,reason=migration_context(s,features,membership,futures[i],
+                        rolls.get(days[i],{}),rolls.get(days[i-2],{}))
+                    c["migration_"+reason]+=1
+                    if migration:
+                        arms.append(MIGRATION_ARMS[0])
+                        c["migration_rollover_covered"]+=migration["rollover_covered"]
+                        if migration["delivery_divergence"]>=.25:arms.append(MIGRATION_ARMS[1])
+                        if migration["rollover_aligned"]:arms.append(MIGRATION_ARMS[2])
                 for a in arms:
                     c[a+"_eligible"]+=1
                     if blocked[a].get(s,-1)>=i:
@@ -258,11 +319,13 @@ def run(days,cash,futures,actions,events,cost=.3,memberships=None,option_days=No
                     rows[a].append(dict(v,symbol=s,signal_date=days[i]))
         result[label]=dict(counts=dict(c),variants={a:summarize(rows[a]) for a in ARMS},
             guarded_variants={a:summarize(rows[a]) for a in GUARDED_ARMS},
-            sector_variants={a:summarize(rows[a]) for a in SECTOR_ARMS})
+            sector_variants={a:summarize(rows[a]) for a in SECTOR_ARMS},
+            migration_variants={a:summarize(rows[a]) for a in MIGRATION_ARMS})
     return dict(status="EXPLORATORY",production_certified=False,splits=result,
         sector_coverage=dict(membership_sessions=sum(bool(memberships.get(d)) for d in days),
             option_sessions=sum(bool(x) for x in option_days) if option_days is not None else 0,
             historical_fundamentals="NOT_INTEGRATED_NO_POINT_IN_TIME_ARCHIVE"),
+        migration_policy="Pre-breakout only. Candidate excluded from benchmark and peer groups. Same-session emerging/fading sector pair; delivery breadth divergence and matched two-session rollover percentile shift tested separately. No inferred transfer of funds or historical earnings votes.",
         sector_policy="Leave-one-out candidate and fixed peer/market cohort, 70% coverage, dated membership only, no current-list backfill. Fading control is descriptive, not causal. PCR is optional unsigned context. No missing-source positive votes.",
         guarded_policy="Fixed signal-close turnover/delivery/common-OI gates; three same-expiry and same-bucket rollover observations; conditional next-close hold is an optimistic observation/fill proxy. All arms independently non-overlapping, no future outcome gate.",
         limitations="Close-only setup and next-close fill proxy; no intraday execution or proof of institutional accumulation. Independent arms, fixed thresholds, previously inspected archive. Historical options only when archived and matched; no historical disclosed deals or fundamentals assumed.")
