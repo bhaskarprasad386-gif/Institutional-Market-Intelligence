@@ -8,7 +8,7 @@ from html.parser import HTMLParser
 from datetime import datetime,date
 from urllib.parse import urlparse
 from collections import defaultdict
-import re,math
+import re,math,hashlib
 
 HOSTS={"nsearchives.nseindia.com","nsearchives.nseindia.in"}
 METRICS={"revenue from operations":"revenue",
@@ -60,6 +60,22 @@ def num(s):
     x=float(s)
     return x if math.isfinite(x) else None
 
+def quarter_columns(rows):
+    """Recognize explicit two-period NSE quarterly vs YTD headers.
+    Values are aligned relative to the metric label, not table cell index
+    (serial-number cells and colspans can change absolute indices).
+    """
+    matches=[]
+    for row in rows:
+        for i,cell in enumerate(row):
+            if normalized(cell)!="particulars":continue
+            tail=[normalized(c) for c in row[i+1:] if c.strip()]
+            if len(tail)!=2:continue
+            quarterly=[j for j,v in enumerate(tail) if re.fullmatch(r"3 months/\s*6 months? ended\s*\(dd-mm-yyyy\)",v)]
+            ytd=[j for j,v in enumerate(tail) if v=="year to date figures for current period ended (dd-mm-yyyy)"]
+            if len(quarterly)==len(ytd)==1 and quarterly[0]!=ytd[0]:matches.append(quarterly[0])
+    return matches[0] if len(matches)==1 else None
+
 def parse(raw,symbol,url,published_at,observed_at):
     if not official_link(url):raise ValueError("Unsupported filing link")
     h=Tables();h.feed(raw.decode("utf-8-sig"))
@@ -72,14 +88,18 @@ def parse(raw,symbol,url,published_at,observed_at):
     if normalized(unique(allrows,"reporting type") or "")!="quarterly":raise ValueError("Not quarterly")
     candidates=[]
     for rows in h.tables:
+        column=quarter_columns(rows)
+        if column is None:continue
         fields={}
         for row in rows:
             for i,c in enumerate(row[:-1]):
                 label=normalized(c)
                 if label in METRICS or label in ("date of start of reporting period","date of end of reporting period","nature of report standalone or consolidated"):
-                    fields.setdefault(label,[]).append(row[i+1])
+                    values=row[i+1:]
+                    # Do not drop empty value cells: that would shift YTD into quarter.
+                    fields.setdefault(label,[]).append(values[column] if len(values)==2 else None)
         if not all(k in fields for k in ("date of start of reporting period","date of end of reporting period","nature of report standalone or consolidated",*METRICS)):continue
-        if any(len(v)!=1 for v in fields.values()):continue
+        if any(len(v)!=1 or v[0] is None or not v[0].strip() for v in fields.values()):continue
         try:
             start=datetime.strptime(fields["date of start of reporting period"][0],"%d-%m-%Y").date()
             end=datetime.strptime(fields["date of end of reporting period"][0],"%d-%m-%Y").date()
@@ -92,17 +112,23 @@ def parse(raw,symbol,url,published_at,observed_at):
             if actual["revenue"]<0:continue
             candidates.append(dict(symbol=symbol,source_url=url,published_at=published_at,observed_at=observed_at,
                 period_start=start.isoformat(),period_end=end.isoformat(),basis=basis,
-                currency="INR",revenue_inr=actual["revenue"],profit_inr=actual["profit"],eps_inr=actual["eps"],
+                currency="INR",source_sha256=hashlib.sha256(raw).hexdigest(),period_column="EXPLICIT_QUARTER",revenue_inr=actual["revenue"],profit_inr=actual["profit"],eps_inr=actual["eps"],
                 status="EXTRACTED_ACTUALS_REVIEW_REQUIRED"))
         except ValueError:continue
     if len(candidates)!=1:raise ValueError("Ambiguous or unsupported quarterly table")
     return candidates[0]
 
 def collect(discovery,fetcher,limit=8):
-    out=[];seen=set();errors=defaultdict(int)
+    out=[];seen=set();errors=defaultdict(int);unsupported=defaultdict(int)
     for r in sorted(discovery,key=lambda x:datetime.fromisoformat(x["published_at"].replace("Z","+00:00")),reverse=True):
         url=r["source_url"]
-        if r["source"]!="NSE_FINANCIALS" or not official_link(url) or url in seen:continue
+        if r["source"]!="NSE_FINANCIALS":continue
+        if not official_link(url):
+            u=urlparse(url)
+            suffix=u.path.lower().rsplit(".",1)[-1] if "." in u.path else "NO_EXTENSION"
+            unsupported[suffix if suffix in ("pdf","xml","html","htm","zip") else "OTHER"]+=1
+            continue
+        if url in seen:continue
         if len(seen)>=limit:break
         seen.add(url)
         try:
@@ -112,5 +138,5 @@ def collect(discovery,fetcher,limit=8):
             out.append(actual)
         except Exception as exc:errors[type(exc).__name__]+=1
     return dict(status="EXTRACTED_REVIEW_REQUIRED" if out else "NO_SUPPORTED_FILINGS",attempted=len(seen),
-                extracted=len(out),errors=dict(errors),records=out,
+                extracted=len(out),errors=dict(errors),unsupported_link_types=dict(unsupported),records=out,
                 limitations="Narrow official HTML extraction; no comparison to analyst expectations, no automatic verified direction.")
