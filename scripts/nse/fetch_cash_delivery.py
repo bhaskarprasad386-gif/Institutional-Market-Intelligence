@@ -86,6 +86,14 @@ def parse_cash_delivery_csv(payload, expected_day):
             "delivery percentage", allow_blank=True
         )
         close = number(pick(raw, "CLOSE_PRICE"), "close price")
+        open_price = number(pick(raw, "OPEN_PRICE"), "open price", allow_blank=True)
+        high = number(pick(raw, "HIGH_PRICE"), "high price", allow_blank=True)
+        low = number(pick(raw, "LOW_PRICE"), "low price", allow_blank=True)
+        # Preserve optional OHLC only as supplied; never synthesize missing prices.
+        if all(v is not None for v in (open_price, high, low)):
+            if min(open_price, high, low, close) <= 0 or not low <= min(open_price, close) <= max(open_price, close) <= high:
+                open_price = high = low = None
+        ohlc_status = "AVAILABLE" if all(v is not None and v > 0 for v in (open_price, high, low)) else "MISSING_OR_INVALID"
         vwap = number(pick(raw, "AVG_PRICE", "VWAP"), "VWAP", allow_blank=True)
         trades = number(pick(raw, "NO_OF_TRADES"), "number of trades", allow_blank=True)
         if traded < 0 or (delivered is not None and (delivered < 0 or delivered > traded)):
@@ -108,7 +116,8 @@ def parse_cash_delivery_csv(payload, expected_day):
         )
         rows.append({
             "symbol": symbol, "series": series, "tradeDate": trade_date,
-            "closePrice": close, "vwap": vwap, "tradedQuantity": int(traded),
+            "closePrice": close, "openPrice": open_price, "highPrice": high, "lowPrice": low,
+            "ohlcStatus": ohlc_status, "vwap": vwap, "tradedQuantity": int(traded),
             "deliveryQuantity": int(delivered) if delivered is not None else None,
             "deliveryQuantityStatus": "AVAILABLE" if delivered is not None else "MISSING",
             "deliveryPct": delivery_pct,
