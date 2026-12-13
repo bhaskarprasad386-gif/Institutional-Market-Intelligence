@@ -18,6 +18,11 @@ on:
       - 'tests/test_positional_*.py'
       - '.github/workflows/positional-research-backtest.yml'
   workflow_dispatch:
+    inputs:
+      recovery_pilot:
+        description: "Run at most two authorized NSE archive downloads in ephemeral storage"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -63,3 +68,57 @@ jobs:
             public/data/sector-eod-readiness.json
             public/data/sector-options-latest.json
           if-no-files-found: error
+
+  recovery-pilot:
+    # Manual opt-in or one explicitly requested pilot commit. Never run on every PR push.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Check explicit recovery pilot selection
+        id: selected
+        env:
+          MANUAL_PILOT: ${{ inputs.recovery_pilot || false }}
+        run: |
+          if [ "$MANUAL_PILOT" = "true" ] || [ "$(git log -1 --format=%s)" = "Research: execute authorized two-request NSE recovery pilot" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.selected.outputs.enabled == 'true'
+        with:
+          python-version: '3.12'
+      - name: Run bounded actual recovery and report aggregate coverage
+        if: steps.selected.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/nse-recovery.XXXXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          set +e
+          python scripts/nse/positional_archive_recovery.py --base public/data --root "$work/normalized" --source "$work/raw" --max-requests 2 --authorize-acquisition > "$work/result.json"
+          status=$?
+          set -e
+          python - "$work/result.json" "$status" <<'PY'
+          import json,sys
+          from pathlib import Path
+          r=json.loads(Path(sys.argv[1]).read_text())
+          before,after=r["before"],r["after"]
+          print(json.dumps(dict(
+              status=r["acquisition"]["status"],
+              requests=r["acquisition"]["requests"],
+              source_results=[{k:x[k] for k in ("date","kind","status","code","error") if k in x}
+                              for x in r["acquisition"]["results"]],
+              before=before,after=after,
+              recovered_ohlc_rows=r["imported"]["nse-cash-delivery"]["supplemented_ohlc_rows"],
+              imported_options_sessions=r["imported"]["nse-options-history"]["imported"],
+              import_rejection_counts={k:len(v["rejected"]) for k,v in r["imported"].items()},
+              raw_data_published=False
+          ),indent=2))
+          progress=any(after[k]<before[k] for k in before)
+          if int(sys.argv[2]) or not progress:
+              raise SystemExit("Pilot did not establish successful recovery; see source status above")
+          PY
