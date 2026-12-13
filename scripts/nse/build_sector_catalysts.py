@@ -20,6 +20,7 @@ try:
     from .positional_rollover_options import overlay as rollover_options_overlay
     from .positional_fundamental_confluence import overlay as fundamental_overlay
     from .positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
+    from .positional_earnings_momentum import build as earnings_momentum
 except ImportError:
     from positional_catalysts import summarize,time
     from positional_earnings_extract import collect as collect_earnings
@@ -29,6 +30,7 @@ except ImportError:
     from positional_rollover_options import overlay as rollover_options_overlay
     from positional_fundamental_confluence import overlay as fundamental_overlay
     from positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
+    from positional_earnings_momentum import build as earnings_momentum
 
 FEEDS={
  "NSE_ANNOUNCEMENTS":"https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml",
@@ -180,6 +182,7 @@ def build(root,now,fetcher=fetch,sector_file=None):
     result['revision_momentum']=revision_momentum(revisions,membership,now)
     result['public_broker_news']=public
     result['official_earnings_actuals']=collect_earnings(discovery,fetcher)
+    result['earnings_momentum']=earnings_momentum(result['official_earnings_actuals']['records'],revisions,membership,now)
     statuses['OFFICIAL_EARNINGS_EXTRACTION']={k:v for k,v in result['official_earnings_actuals'].items() if k in ('status','attempted','extracted','errors')}
     result.update(sources=statuses,membership_scope=scope,discovery_count=len(discovery),
         discovery=sorted(discovery,key=lambda r:time(r["published_at"]),reverse=True)[:50])
