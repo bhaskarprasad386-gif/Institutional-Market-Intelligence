@@ -73,6 +73,46 @@
       "published_date": "2025-01-22",
       "circular": "NSE/FAOP/66244",
       "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP66244.pdf"
+    },
+    {
+      "symbol": "NAUKRI",
+      "ex_date": "2025-05-07",
+      "kind": "SPLIT",
+      "factor": 5,
+      "published_date": "2025-04-17",
+      "circular": "NSE/FAOP/67593",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP67593.pdf"
+    },
+    {
+      "symbol": "COFORGE",
+      "ex_date": "2025-06-04",
+      "kind": "SPLIT",
+      "factor": 5,
+      "published_date": "2025-06-03",
+      "circular": "NSE/FAOP/68346",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP68346.pdf"
+    },
+    {
+      "symbol": "BAJFINANCE",
+      "ex_date": "2025-06-16",
+      "kind": "SPLIT_AND_BONUS",
+      "factor": 10,
+      "published_date": "2025-06-10",
+      "circular": "NSE/FAOP/68462",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP68462.pdf",
+      "components": {
+        "split_factor": 2,
+        "bonus_factor": 5
+      }
+    },
+    {
+      "symbol": "HDFCBANK",
+      "ex_date": "2025-08-26",
+      "kind": "BONUS",
+      "factor": 2,
+      "published_date": "2025-08-25",
+      "circular": "NSE/FAOP/69840",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP69840.pdf"
     }
   ]
 }
