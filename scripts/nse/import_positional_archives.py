@@ -146,14 +146,54 @@ def parse_cash(payload, day):
     return rows
 
 
-def ingest(source, root):
+def supplement_cash(existing, incoming, digest):
+    """Only fill missing OHLC from identical stock/date/close observations.
+    Do not replace price, volume or delivery history or valid existing OHLC.
+    A mismatch is retained as a conflict, never reconciled by guessing.
+    """
+    if existing.get("marketDate")!=incoming.get("marketDate"):
+        raise ValueError("Supplement date mismatch")
+    def keyed(rows):
+        result={}
+        for row in rows:
+            key=(row.get("symbol"),row.get("series"),row.get("tradeDate"))
+            if None in key or key in result:raise ValueError("Invalid duplicate identity")
+            result[key]=row
+        return result
+    original=keyed(existing["rows"])
+    source=keyed(incoming["rows"])
+    filled=conflicts=0
+    for key,row in original.items():
+        other=source.get(key)
+        if other is None:continue
+        if not isinstance(row.get("closePrice"),(int,float)) or row["closePrice"]!=other.get("closePrice"):
+            conflicts+=1
+            continue
+        def complete(r):
+            vals=[r.get(k) for k in ("openPrice","highPrice","lowPrice","closePrice")]
+            return all(isinstance(v,(int,float)) and math.isfinite(v) and v>0 for v in vals) and vals[2]<=min(vals[0],vals[3])<=max(vals[0],vals[3])<=vals[1]
+        if complete(row):
+            if complete(other) and any(row[k]!=other[k] for k in ("openPrice","highPrice","lowPrice")):conflicts+=1
+            continue
+        if not complete(other):continue
+        if any(row.get(k) is not None and row.get(k)!=other[k] for k in ("openPrice","highPrice","lowPrice")):
+            conflicts+=1
+            continue
+        for k in ("openPrice","highPrice","lowPrice"):row[k]=other[k]
+        row["ohlcStatus"]="AVAILABLE"
+        row["ohlcSupplementSha256"]=digest
+        filled+=1
+    return filled,conflicts
+
+
+def ingest(source, root, supplement_ohlc=False):
     report = {}
     for kind, folder, parser in (("fo","nse-fo-history",parse_futures),
                                  ("cash","nse-cash-delivery",parse_cash),
                                  ("fo","nse-options-history",parse_options)):
         out = root / folder
         out.mkdir(parents=True, exist_ok=True)
-        stats = {"imported":0,"existing":0,"rejected":[]}
+        stats = {"imported":0,"existing":0,"supplemented_ohlc_rows":0,"supplement_conflicts":0,"rejected":[]}
         for path in sorted((source/kind).glob("*")):
             if path.suffix.lower() not in (".csv",".zip"):
                 continue
@@ -162,6 +202,16 @@ def ingest(source, root):
                 dest=out/(day+".json")
                 if dest.exists():
                     stats["existing"]+=1
+                    if kind=="cash" and supplement_ohlc:
+                        payload,digest=read_csv(path)
+                        existing=json.loads(dest.read_text())
+                        filled,conflicts=supplement_cash(existing,dict(marketDate=day,rows=parser(payload,day)),digest)
+                        stats["supplemented_ohlc_rows"]+=filled
+                        stats["supplement_conflicts"]+=conflicts
+                        if filled:
+                            tmp=dest.with_suffix(".tmp")
+                            tmp.write_text(json.dumps(existing,separators=(",",":"),allow_nan=False))
+                            tmp.replace(dest)
                     continue
                 payload,digest=read_csv(path)
                 rows=parser(payload,day)
@@ -185,11 +235,12 @@ if __name__ == "__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--source",type=Path,required=True)
     p.add_argument("--root",type=Path,required=True)
+    p.add_argument("--supplement-cash-ohlc",action="store_true",help="Fill only missing matched OHLC in private archive")
     a=p.parse_args()
     # Prevent accidentally importing restricted raw data into public Pages.
     if "public" in a.root.resolve().parts:
         p.error("Use a private research directory outside public/")
-    report=ingest(a.source,a.root)
+    report=ingest(a.source,a.root,a.supplement_cash_ohlc)
     print(json.dumps(report,indent=2))
     if any(v["rejected"] for v in report.values()):
         raise SystemExit(1)
