@@ -23,6 +23,10 @@ jobs:
       - name: Install project dependencies (use lockfile when available)
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Verify patched spreadsheet parser and high-severity dependency audit
+        run: |
+          node --input-type=module -e 'import {version} from "xlsx"; if (version !== "0.20.3") throw new Error("Unexpected SheetJS version: " + version); console.log("SheetJS", version)'
+          npm audit --audit-level=high
       - run: npm run build
       - run: npm install --no-save --package-lock=false playwright@1.58.2
       - run: npx playwright install --with-deps chromium
