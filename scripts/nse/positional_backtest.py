@@ -13,6 +13,7 @@ try:
     from .positional_execution import simulate, bar_valid
     from .positional_statistics import path_quality, research_report
     from .positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
+    from .positional_volatility import candidates as volatility_candidates, VARIANTS as VOLATILITY_VARIANTS
     from .positional_exits import exit_paths, summarize_exits, exposure_diagnostic
     from .positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from .positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
@@ -20,6 +21,7 @@ except ImportError:
     from positional_execution import simulate, bar_valid
     from positional_statistics import path_quality, research_report
     from positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
+    from positional_volatility import candidates as volatility_candidates, VARIANTS as VOLATILITY_VARIANTS
     from positional_exits import exit_paths, summarize_exits, exposure_diagnostic
     from positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
@@ -69,7 +71,7 @@ def futures_snapshot(rows, day, cash_spots=None):
             continue
         if oi[0] <= 0 or oi[1] <= 0 or sum(oi)-sum(delta) <= 0:
             continue
-        result[symbol] = dict(expiry=a[0]["expiryDate"], oi=sum(oi),
+        result[symbol] = dict(expiry=a[0]["expiryDate"], futures_reference=price[0], next_expiry=a[1]["expiryDate"], next_futures_reference=price[1], oi=sum(oi),
             oi_pct=100*sum(delta)/(sum(oi)-sum(delta)), near_delta=delta[0],
             deferred_delta=sum(delta[1:]), volume=sum(vol),
             roll=100*oi[1]/(oi[0]+oi[1]), full_roll=100*sum(oi[1:])/sum(oi),
@@ -220,7 +222,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             "Signal observations not a capital-constrained portfolio. Thresholds are research hypotheses; no probability calibration.",
             "Missing forward paths are counted as censored, not wins. Fixed 16-session non-overlap per symbol and variant."],
         "splits":{}}
-    all_variants = VARIANTS + REGIME_VARIANTS + STRUCTURE_VARIANTS + OPTION_VARIANTS
+    all_variants = VARIANTS + REGIME_VARIANTS + STRUCTURE_VARIANTS + OPTION_VARIANTS + VOLATILITY_VARIANTS
     option_days=[]
     for i,day in enumerate(days):
         path=root / "nse-options-history" / (day+".json")
@@ -231,6 +233,14 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
         if payload["marketDate"]!=day:
             raise ValueError("Options archive date mismatch")
         option_days.append(option_snapshot(payload["rows"],day,cash[i],futures[i]))
+    report["volatility_coverage"]={
+        "model_symbol_days":sum(bool(x.get("volatility_model")) for d in option_days if d for x in d.values()),
+        "skew_symbol_days":sum(x.get("volatility_model",{}).get("wing_skew_vol_points") is not None for d in option_days if d for x in d.values()),
+        "term_structure_symbol_days":sum(x.get("iv_term_slope_vol_points") is not None for d in option_days if d for x in d.values()),
+        "wall_migration_symbol_days":sum("call_wall_shift_pct" in x for d in option_days if d for x in d.values()),
+        "model":"Black-76 European, futures settlement reference, constant 6% annual rate hypothesis",
+        "limitations":"Model estimates from EOD prices; non-synchronous closes and stale settlement can affect results. Unsigned gamma concentration is not dealer exposure."
+    }
     report["options_coverage"]={"archived_sessions":sum(x is not None for x in option_days),
         "usable_sessions":sum(bool(x) for x in option_days),
         "usable_symbol_days":sum(len(x) for x in option_days if x is not None),
@@ -258,7 +268,8 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             structures = list(structure_candidates(futures[i],cash[i],cash[max(0,i-60):i],early,rollover,cost_pct))
             geometry = {(symbol,variant):g for symbol,variant,g in structures}
             options=list(option_candidates(option_days[i] or {},futures[i],cash[i],cash[i-1]))
-            for symbol,variant in base + extra + [(s,v) for s,v,_ in structures] + options:
+            vol=list(volatility_candidates(option_days[i] or {},option_days[i-1] or {},futures[i],cash[i],cash[i-1]))
+            for symbol,variant in base + extra + [(s,v) for s,v,_ in structures] + options + vol:
                 key=(symbol,variant)
                 if blocked.get(key,-1)>=i:
                     overlap[variant]+=1
