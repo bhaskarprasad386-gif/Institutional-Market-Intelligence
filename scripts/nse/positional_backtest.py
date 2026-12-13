@@ -310,6 +310,28 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
         memberships=sector_days,option_days=option_days)
     report["early_accumulation_timing_research"]["sector_coverage"].update(
         archived_membership_sessions=dated_membership_count,observed_proxy_membership_sessions=len(observed_only))
+    report["chronological_data_coverage"]={}
+    for label,(start,end) in zip(("development","validation","holdout"),splits):
+        # A complete 15-session next-close outcome requires 16 forward bars.
+        # Report only signal dates eligible for the accumulation timing study,
+        # independently of whether a model actually fires.
+        eligible=range(max(25,start),max(max(25,start),end-16))
+        ids=list(eligible)
+        stock_days=sum(len(futures[i]) for i in ids)
+        cash_matches=sum(sum(s in cash[i] and bar_valid(cash[i][s]) for s in futures[i]) for i in ids)
+        option_matches=sum(len(set(futures[i])&set(option_days[i] or {})) for i in ids)
+        sector_matches=sum(len(set(futures[i])&set(sector_days.get(days[i],{}))) for i in ids)
+        report["chronological_data_coverage"][label]=dict(
+            signal_eligible_sessions=len(ids),futures_stock_days=stock_days,
+            first_signal_date=days[ids[0]] if ids else None,last_signal_date=days[ids[-1]] if ids else None,
+            matched_cash_ohlc_stock_days=cash_matches,
+            matched_option_stock_days=option_matches,matched_sector_stock_days=sector_matches,
+            option_signal_sessions=sum(bool(set(futures[i])&set(option_days[i] or {})) for i in ids),
+            sector_signal_sessions=sum(bool(set(futures[i])&set(sector_days.get(days[i],{}))) for i in ids),
+            joint_options_sector_signal_sessions=sum(bool(set(futures[i])&set(option_days[i] or {})&set(sector_days.get(days[i],{}))) for i in ids),
+            matched_joint_options_sector_stock_days=sum(len(set(futures[i])&set(option_days[i] or {})&set(sector_days.get(days[i],{}))) for i in ids),
+            coverage_basis="SIGNAL_DATE_MATCH_ONLY_NOT_FORWARD_EXECUTION")
+
     sector_report={"archived_membership_sessions":dated_membership_count,
         "observed_proxy_membership_sessions":len(observed_only),
         "observed_proxy_policy":"Latest observation known by signal close; maximum seven calendar days carry-forward. Not official historical effective membership.",
