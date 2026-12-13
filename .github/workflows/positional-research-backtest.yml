@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/nse/positional_*.py'
+      - 'scripts/nse/verified_corporate_actions.json'
       - '.github/workflows/nse-daily-fo-auto-fetch.yml'
       - '.github/workflows/pages.yml'
       - 'scripts/nse/build_positional_sector.py'
