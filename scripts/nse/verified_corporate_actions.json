@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "coverage": "Partial manually verified NSE circulars; not a complete corporate action archive",
+  "records": [
+    {
+      "symbol": "BPCL",
+      "ex_date": "2024-06-21",
+      "kind": "BONUS",
+      "factor": 2,
+      "published_date": "2024-06-11",
+      "circular": "NSE/FAOP/62411",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP62411.pdf"
+    },
+    {
+      "symbol": "HINDPETRO",
+      "ex_date": "2024-06-21",
+      "kind": "BONUS",
+      "factor": 1.5,
+      "published_date": "2024-06-11",
+      "circular": "NSE/FAOP/62411",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP62411.pdf"
+    },
+    {
+      "symbol": "DRREDDY",
+      "ex_date": "2024-10-28",
+      "kind": "SPLIT",
+      "factor": 5,
+      "published_date": "2024-10-08",
+      "circular": "NSE/FAOP/64435",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP64435.pdf"
+    },
+    {
+      "symbol": "RELIANCE",
+      "ex_date": "2024-10-28",
+      "kind": "BONUS",
+      "factor": 2,
+      "published_date": "2024-10-18",
+      "circular": "NSE/FAOP/64621",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/FAOP64621.pdf"
+    }
+  ]
+}
