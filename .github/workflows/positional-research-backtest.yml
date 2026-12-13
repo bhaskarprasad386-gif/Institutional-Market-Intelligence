@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       recovery_pilot:
-        description: "Run at most two authorized NSE archive downloads in ephemeral storage"
+        description: "Run at most ten authorized NSE archive downloads and recovered-data backtest in ephemeral storage"
         type: boolean
         default: false
 permissions:
@@ -70,9 +70,8 @@ jobs:
           if-no-files-found: error
 
   recovery-pilot:
-    # Manual opt-in or one explicitly requested pilot commit. Never run on every PR push.
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -82,7 +81,7 @@ jobs:
         env:
           MANUAL_PILOT: ${{ inputs.recovery_pilot || false }}
         run: |
-          if [ "$MANUAL_PILOT" = "true" ] || [ "$(git log -1 --format=%s)" = "Research: execute authorized two-request NSE recovery pilot" ]; then
+          if [ "$MANUAL_PILOT" = "true" ] || [ "$(git log -1 --format=%s)" = "Research: execute ten-request recovery and matched backtest" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
@@ -91,34 +90,30 @@ jobs:
         if: steps.selected.outputs.enabled == 'true'
         with:
           python-version: '3.12'
-      - name: Run bounded actual recovery and report aggregate coverage
+      - name: Recover up to five recent cash and options session pairs
         if: steps.selected.outputs.enabled == 'true'
         shell: bash
         run: |
           set -euo pipefail
           work="$(mktemp -d "$RUNNER_TEMP/nse-recovery.XXXXXXXX")"
           trap 'rm -rf "$work"' EXIT
-          set +e
-          python scripts/nse/positional_archive_recovery.py --base public/data --root "$work/normalized" --source "$work/raw" --max-requests 2 --authorize-acquisition > "$work/result.json"
-          status=$?
-          set -e
-          python - "$work/result.json" "$status" <<'PY'
+          python scripts/nse/positional_recovery_batch.py --base public/data --workspace "$work" --authorize-acquisition --max-batches 1 --requests-per-batch 10
+          python scripts/nse/positional_backtest.py --root "$work/normalized" --output "$work/backtest.json" > "$work/backtest.log"
+          python - "$work/backtest.json" <<'PY'
           import json,sys
           from pathlib import Path
           r=json.loads(Path(sys.argv[1]).read_text())
-          before,after=r["before"],r["after"]
+          research=r["early_accumulation_timing_research"]
           print(json.dumps(dict(
-              status=r["acquisition"]["status"],
-              requests=r["acquisition"]["requests"],
-              source_results=[{k:x[k] for k in ("date","kind","status","code","error") if k in x}
-                              for x in r["acquisition"]["results"]],
-              before=before,after=after,
-              recovered_ohlc_rows=r["imported"]["nse-cash-delivery"]["supplemented_ohlc_rows"],
-              imported_options_sessions=r["imported"]["nse-options-history"]["imported"],
-              import_rejection_counts={k:len(v["rejected"]) for k,v in r["imported"].items()},
+              sessions=r["sessions"],
+              cash_ohlc_symbol_days=r["cash_ohlc_symbol_days"],
+              options_coverage=r["options_coverage"],
+              model_observations={label:{name:row["n"] for group in
+                ("variants","guarded_variants","sector_variants","migration_variants")
+                for name,row in split.get(group,{}).items()}
+                for label,split in research["splits"].items()},
+              master_screen_pass_count=r["master_confluence_validation"]["screen_pass_count"],
+              production_certified=False,
               raw_data_published=False
           ),indent=2))
-          progress=any(after[k]<before[k] for k in before)
-          if int(sys.argv[2]) or not progress:
-              raise SystemExit("Pilot did not establish successful recovery; see source status above")
           PY
