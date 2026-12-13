@@ -69,3 +69,66 @@ def summarize(rows):
         affected_adjusted_mean_net15=avg(affected,"adjusted_r15"),
         adjusted_paths_with_large_jump=sum(r["adjusted_large_jump"] for r in rows),
         limitations="Same raw-selected signals, partial adjustment of forward close outcomes only. Not a fully adjusted strategy rerun or total-return model.")
+
+
+def signal_window(symbol,days,rows,accepted):
+    """As-of signal close: restate earlier cash prices in signal-date units.
+    No future ex-date affects this window. Raw quantities are deliberately
+    not restated: use only price geometry, never OI/delivery calculations.
+    """
+    if not days or len(days)!=len(rows) or days!=sorted(set(days)):
+        raise ValueError("Invalid signal window")
+    factor=1.0
+    result=[]
+    applied=[]
+    for day,row in reversed(list(zip(days,rows))):
+        x=dict(row) if row is not None else None
+        if x is not None:
+            for key in ("open","high","low","close"):
+                if x.get(key) is not None:
+                    x[key]=x[key]/factor
+        result.append(x)
+        a=accepted.get((symbol,day))
+        if a and day!=days[0] and a["published_date"]<day:
+            factor*=a["factor"]
+            applied.append(day)
+    return list(reversed(result)),list(reversed(applied))
+
+
+def structure_diagnostics(days,cash,futures,accepted,cost_pct=.3):
+    """Compare raw and causal adjusted 60-session geometry near verified actions.
+    This is a feature audit, not selection of trades or a strategy backtest.
+    """
+    try:
+        from .positional_structure import structure,entry_geometry_at_price
+    except ImportError:
+        from positional_structure import structure,entry_geometry_at_price
+    from collections import Counter
+    counters=Counter()
+    examples=[]
+    by_symbol={}
+    for symbol,ex in accepted:
+        by_symbol.setdefault(symbol,[]).append(ex)
+    for i in range(60,len(days)):
+        for symbol,ex_dates in by_symbol.items():
+            if symbol not in futures[i] or not any(days[i-60]<ex<=days[i] for ex in ex_dates):
+                continue
+            rows=[d.get(symbol) for d in cash[i-60:i+1]]
+            adjusted,applied=signal_window(symbol,days[i-60:i+1],rows,accepted)
+            if not applied:continue
+            a=structure(rows[:-1],rows[-1],cost_pct)
+            b=structure(adjusted[:-1],adjusted[-1],cost_pct)
+            status=lambda g:entry_geometry_at_price(g,g["reference"],cost_pct) if g else "NO_GEOMETRY"
+            x,y=status(a),status(b)
+            counters["affected_stock_days"]+=1
+            counters["raw_geometry_available"]+=bool(a)
+            counters["adjusted_geometry_available"]+=bool(b)
+            counters["new_geometry_available"]+=bool(b and not a)
+            counters["raw_valid"]+=x=="VALID"
+            counters["adjusted_valid"]+=y=="VALID"
+            counters["status_changed"]+=x!=y
+            if x!=y and len(examples)<25:
+                examples.append(dict(symbol=symbol,signal_date=days[i],applied_ex_dates=applied,
+                    raw_status=x,adjusted_status=y,adjusted_geometry=b))
+    return dict(counts=dict(counters),examples=examples,production_certified=False,
+        limitations="Partial verified ledger, causal cash price geometry only; no adjusted quantities, derivatives, entry fills, or new selected trades.")
