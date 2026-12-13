@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'scripts/nse/positional_*.py'
+      - 'scripts/nse/build_positional_sector.py'
+      - 'src/modules/flows/SectorRotation.tsx'
       - 'scripts/nse/import_positional_archives.py'
       - 'scripts/nse/fetch_cash_delivery.py'
       - 'tests/test_positional_*.py'
@@ -24,8 +26,12 @@ jobs:
         run: python -m unittest discover -s tests -p "test_positional_*.py" -v
       - name: Backtest complete archived sessions
         run: python scripts/nse/positional_backtest.py --output positional-backtest-report.json
+      - name: Build compact sector rotation research snapshot
+        run: python scripts/nse/build_positional_sector.py --output sector-rotation-latest.json
       - uses: actions/upload-artifact@v4
         with:
           name: positional-research-report
-          path: positional-backtest-report.json
+          path: |
+            positional-backtest-report.json
+            sector-rotation-latest.json
           if-no-files-found: error
