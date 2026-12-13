@@ -13,7 +13,6 @@ type Snapshot = {
   membership_timestamp?: string; mapped_fo_stocks?: number; eligible_market_stocks?: number;
   sectors: Record<string, Sector>; limitations?: string;
 };
-const num = (x: number | null | undefined) => x == null || !Number.isFinite(x) ? "—" : x.toFixed(2);
 const signed = (x: number | null | undefined) => x == null || !Number.isFinite(x) ? "—" : (x > 0 ? "+" : "") + x.toFixed(2);
 const percentage = (x: number | null | undefined) => x == null || !Number.isFinite(x) ? "—" : (x * 100).toFixed(0) + "%";
 const phases = ["LEADING", "EMERGING", "WEAKENING", "LAGGING", "NEUTRAL"];
@@ -26,7 +25,7 @@ export default function SectorRotation() {
   const [order, setOrder] = useState("acceleration");
   useEffect(() => {
     const controller = new AbortController();
-    fetch(import.meta.env.BASE_URL + "data/sector-rotation-latest.json", {signal: controller.signal, cache:"no-cache"})
+    fetch("data/sector-rotation-latest.json", {signal: controller.signal, cache:"no-cache"})
       .then(r => { if (!r.ok) throw new Error("Snapshot unavailable"); return r.json(); })
       .then((v: Snapshot) => {
         if (!v || typeof v.sectors !== "object" || v.sectors === null) throw new Error("Invalid snapshot");
