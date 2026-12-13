@@ -38,6 +38,8 @@ jobs:
         run: python scripts/nse/build_nifty50_eod.py
       - name: Build compact full-history rollover metrics
         run: python scripts/nse/build_rollover_history.py
+      - name: Refresh stock industry classification from public constituent file
+        run: python scripts/nse/build_fo_sector_membership.py
       - name: Build compact positional sector research snapshot
         run: python scripts/nse/build_positional_sector.py
       - name: Build compact stock options sector summary
@@ -46,7 +48,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/nse-fo-latest.json public/data/nse-fo-history/ public/data/nse-cash-delivery/ public/data/bank-market-daily.json public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json public/data/sector-options-latest.json
+          git add public/data/nse-fo-latest.json public/data/nse-fo-history/ public/data/nse-cash-delivery/ public/data/bank-market-daily.json public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json public/data/sector-options-latest.json public/data/fo-sector-membership-latest.json
+          if compgen -G 'public/data/fo-sector-observations/*.json' > /dev/null; then git add -A -- public/data/fo-sector-observations/; fi
           if git diff --cached --quiet; then
             echo "NSE archive is already up to date."
           else
