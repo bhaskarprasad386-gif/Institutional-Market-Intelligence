@@ -1,0 +1,51 @@
+# Private positional research operations
+
+This is a runbook for an authorized operator on a persistent Linux filesystem. It does not provision a server or grant data rights. Do not run automated archive acquisition until the provider access restriction is resolved. Do not copy private records into the Git repository or public Pages build.
+
+## One-time preflight
+
+From a checkout of the reviewed research branch, using the intended unprivileged service account:
+
+```bash
+umask 077
+WORK="$HOME/positional-private"
+python scripts/nse/positional_private_preflight.py --workspace "$WORK" --initialize
+```
+
+The preflight validates ownership, mode, separation from the checkout, a configurable 5 GiB minimum free-space reserve and the atomic hard-link primitive. The reserve is not a full archive size estimate. Check disk capacity and backup policy separately.
+
+## Offline historical import
+
+Place lawfully obtained official cash CSVs in `$WORK/raw/cash/` and FO CSV/ZIP files in `$WORK/raw/fo/`, preserving original date-bearing filenames. The existing baseline is copied to a separate normalized archive without overwriting existing recovered files.
+
+```bash
+umask 077
+python scripts/nse/positional_recovery_batch.py --base public/data --workspace "$WORK" --offline-only
+python scripts/nse/positional_recovery_plan.py --root "$WORK/normalized" --output "$WORK/reports/recovery-plan.json"
+python scripts/nse/positional_backtest.py --root "$WORK/normalized" --output "$WORK/reports/backtest.json"
+```
+
+Review recovery checkpoint, missing sessions, import conflicts and chronological coverage before interpreting performance. The provider 403 stop remains in effect for online recovery. Do not change the source route or bypass provider access controls.
+
+## Current EOD private master
+
+Use a same-session hash-matched EOD bundle from an authorized local checkout and reviewed normalized disclosure files, each a JSON object with a records array. No automatic ownership acquisition is included.
+
+```bash
+umask 077
+python scripts/nse/positional_private_master.py --root public/data --output "$WORK/reports/private-master-YYYY-MM-DD.json" --holdings "$WORK/disclosures/holdings.json" --transactions "$WORK/disclosures/transactions.json" --deals "$WORK/disclosures/deals.json" --authorize-storage
+```
+
+Replace the date placeholder with the bundle's actual market date. The original report is immutable. No private report is published or automatically turned into an order. An unmatched bundle or missing disclosures cannot qualify a full private watch.
+
+## Prospective tracking
+
+Only after a current-session valid EOD bundle is available and storage authorization is confirmed:
+
+```bash
+umask 077
+python scripts/nse/positional_prospective.py --root public/data --archive "$WORK/candidate-observations" --authorize-storage
+python scripts/nse/positional_prospective.py --root "$WORK/normalized" --archive "$WORK/candidate-observations" --evaluate --output "$WORK/reports/candidate-outcomes.json" --authorize-storage
+```
+
+The normalized archive must contain every relevant later trading session; a stale index cannot produce valid matured outcomes. The ledger preserves first observations and rejects unmatched bundles. No scheduler is installed by these commands. Validate archive continuity, independent backups and restore before scheduling. Research results are not production certification.
