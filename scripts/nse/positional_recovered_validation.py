@@ -3,7 +3,6 @@ Session file coverage is not the same as usable option or executable trade cover
 No raw data emitted; the input is the existing aggregate backtest report.
 """
 from collections import Counter
-from math import isfinite
 
 def summarize(report):
     out={}
@@ -23,5 +22,6 @@ def summarize(report):
         options_coverage=report["options_coverage"],volatility_coverage=report["volatility_coverage"],
         historical_sector_coverage=report["early_accumulation_timing_research"]["sector_coverage"],
         master_screen_pass_count=report["master_confluence_validation"]["screen_pass_count"],
+        chronological_data_coverage=report.get("chronological_data_coverage",{}),
         execution_coverage=out,production_certified=False,
         limitations="Variant observations may overlap across models. Counts do not establish realized executions or profitability. No current-sector backfill.")
