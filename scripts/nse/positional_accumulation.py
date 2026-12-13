@@ -7,6 +7,10 @@ Sector membership must be point-in-time, supplied for the actual signal date.
 from collections import defaultdict
 from statistics import median, mean
 import math
+try:
+    from .positional_oi_integrity import continuity
+except ImportError:
+    from positional_oi_integrity import continuity
 
 VARIANTS=("delivery_absorption","cash_futures_divergence","multiweek_accumulation",
           "failed_breakdown_reclaim","sector_rotation")
@@ -76,6 +80,8 @@ def futures_features(history,current):
         return None
     # Reject large OI identity gaps; no inference across lot/symbol changes.
     for prev,now in zip(rows,rows[1:]):
+        if continuity(prev,now)!="SAME_EXPIRY_REPORTED_OI_CONTINUOUS":
+            return None
         reconstructed=now["oi"]/(1+now["oi_pct"]/100) if now["oi_pct"]>-100 else 0
         if abs(reconstructed-prev["oi"])>max(1,.005*prev["oi"]):
             return None
