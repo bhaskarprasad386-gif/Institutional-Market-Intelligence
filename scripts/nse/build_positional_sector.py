@@ -10,10 +10,12 @@ try:
     from .positional_backtest import cash_snapshot, futures_snapshot
     from .positional_sector import snapshot
     from .positional_sector_rank import rank_stocks
+    from .positional_sector_persistence import persistence
 except ImportError:
     from positional_backtest import cash_snapshot, futures_snapshot
     from positional_sector import snapshot
     from positional_sector_rank import rank_stocks
+    from positional_sector_persistence import persistence
 
 
 def build(root):
@@ -72,12 +74,13 @@ def build(root):
             minimum=3
     sectors,features=snapshot(membership,cash[-26:],futures,min_members=minimum)
     ranked=rank_stocks(sectors,features,cash)
+    rotation_persistence=persistence(sectors,features,cash)
     cohort_key=hashlib.sha256(json.dumps({k:x["symbols"] for k,x in sectors.items()},sort_keys=True,separators=(",",":")).encode()).hexdigest()
     return dict(status="RESEARCH_ONLY" if sectors else "INSUFFICIENT_COVERAGE",
         membership_key=cohort_key,
         market_date=day,membership_mode=mode,membership_timestamp=stamp,
         mapped_fo_stocks=len(symbols&set(membership)),universe_fo_stocks=len(symbols),unmapped_fo_stocks=sorted(symbols-set(membership)),eligible_market_stocks=len(features),
-        sectors=sectors,stock_ranking=ranked,ranking_status="RESEARCH_ONLY" if ranked else "INSUFFICIENT_HISTORY",limitations="Equal-stock median, not index performance. Current membership preview covers only a subset. OI and delivery are not verified fund flows. Phase labels are uncalibrated hypotheses.")
+        sectors=sectors,rotation_persistence=rotation_persistence,stock_ranking=ranked,ranking_status="RESEARCH_ONLY" if ranked else "INSUFFICIENT_HISTORY",limitations="Equal-stock median, not index performance. Current membership preview covers only a subset. OI and delivery are not verified fund flows. Phase labels are uncalibrated hypotheses.")
 
 
 if __name__=="__main__":
