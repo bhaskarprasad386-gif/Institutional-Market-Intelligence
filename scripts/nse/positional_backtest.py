@@ -16,6 +16,7 @@ try:
     from .positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
     from .positional_exits import exit_paths, summarize_exits, exposure_diagnostic
     from .positional_accumulation import candidates as accumulation_candidates, VARIANTS as ACCUMULATION_VARIANTS
+    from .build_fo_sector_membership import observed_memberships
     from .positional_sector_leadlag import report as sector_leadlag_report
     from .positional_sector import snapshot as sector_snapshot, stock_candidates as sector_candidates, forward_outcome, summarize_outcomes, VARIANTS as SECTOR_VARIANTS
     from .positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
@@ -27,6 +28,7 @@ except ImportError:
     from positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
     from positional_exits import exit_paths, summarize_exits, exposure_diagnostic
     from positional_accumulation import candidates as accumulation_candidates, VARIANTS as ACCUMULATION_VARIANTS
+    from build_fo_sector_membership import observed_memberships
     from positional_sector_leadlag import report as sector_leadlag_report
     from positional_sector import snapshot as sector_snapshot, stock_candidates as sector_candidates, forward_outcome, summarize_outcomes, VARIANTS as SECTOR_VARIANTS
     from positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
@@ -264,7 +266,13 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
         if payload.get("marketDate")!=day or payload.get("asOf")!=day or not isinstance(payload.get("membership"),dict):
             raise ValueError("Invalid point-in-time sector membership: "+day)
         sector_days[day]=payload["membership"]
-    sector_report={"archived_membership_sessions":len(sector_days),
+    dated_membership_count=len(sector_days)
+    observed=observed_memberships(root,days)
+    observed_only={day:m for day,m in observed.items() if day not in sector_days}
+    sector_days.update(observed_only)
+    sector_report={"archived_membership_sessions":dated_membership_count,
+        "observed_proxy_membership_sessions":len(observed_only),
+        "observed_proxy_policy":"Latest observation known by signal close; maximum seven calendar days carry-forward. Not official historical effective membership.",
         "status":"MISSING_POINT_IN_TIME_MEMBERSHIP" if not sector_days else "RESEARCH_ONLY",
         "historical_splits":{},
         "limitations":"Stock-cohort median returns, not index returns or verified fund flows. Overlapping sector outcomes are descriptive and not independent. Raw close paths are unadjusted."}
