@@ -12,11 +12,15 @@ from statistics import median, mean
 try:
     from .positional_execution import simulate, bar_valid
     from .positional_statistics import path_quality, research_report
+    from .positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
+    from .positional_exits import exit_paths, summarize_exits, exposure_diagnostic
     from .positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from .positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
 except ImportError:
     from positional_execution import simulate, bar_valid
     from positional_statistics import path_quality, research_report
+    from positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
+    from positional_exits import exit_paths, summarize_exits, exposure_diagnostic
     from positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
 
@@ -216,7 +220,22 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             "Signal observations not a capital-constrained portfolio. Thresholds are research hypotheses; no probability calibration.",
             "Missing forward paths are counted as censored, not wins. Fixed 16-session non-overlap per symbol and variant."],
         "splits":{}}
-    all_variants = VARIANTS + REGIME_VARIANTS + STRUCTURE_VARIANTS
+    all_variants = VARIANTS + REGIME_VARIANTS + STRUCTURE_VARIANTS + OPTION_VARIANTS
+    option_days=[]
+    for i,day in enumerate(days):
+        path=root / "nse-options-history" / (day+".json")
+        if not path.exists():
+            option_days.append(None)
+            continue
+        payload=json.loads(path.read_text())
+        if payload["marketDate"]!=day:
+            raise ValueError("Options archive date mismatch")
+        option_days.append(option_snapshot(payload["rows"],day,cash[i],futures[i]))
+    report["options_coverage"]={"archived_sessions":sum(x is not None for x in option_days),
+        "usable_sessions":sum(bool(x) for x in option_days),
+        "usable_symbol_days":sum(len(x) for x in option_days if x is not None),
+        "status":"AVAILABLE_FOR_RESEARCH" if any(option_days) else "MISSING_OR_INSUFFICIENT",
+        "limitations":"Matched nearest futures expiry; paired strikes within 5% of spot; no buyer/seller attribution or intraday flow."}
     pooled={v:[] for v in all_variants}
     report["structure_research"] = "Exploratory 60-session prior pivot geometry. Close-only levels are proxies. Next-close entry-zone diagnostics are descriptive, not executable fills. Separate OHLC geometry simulation uses frozen signal-day invalidation and resistance."
     report["regime_research"] = "Exploratory ablations of early positioning, using point-in-time futures-stock breadth (not NSE index). Previously inspected holdout is not fresh independent validation for these variants."
@@ -238,7 +257,8 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             rollover = {symbol for symbol, variant in base if variant == VARIANTS[0]}
             structures = list(structure_candidates(futures[i],cash[i],cash[max(0,i-60):i],early,rollover,cost_pct))
             geometry = {(symbol,variant):g for symbol,variant,g in structures}
-            for symbol,variant in base + extra + [(s,v) for s,v,_ in structures]:
+            options=list(option_candidates(option_days[i] or {},futures[i],cash[i],cash[i-1]))
+            for symbol,variant in base + extra + [(s,v) for s,v,_ in structures] + options:
                 key=(symbol,variant)
                 if blocked.get(key,-1)>=i:
                     overlap[variant]+=1
@@ -272,6 +292,8 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 if result is None:
                     censored[variant]+=1
                     continue
+                prior=[cash[j].get(symbol,{}).get("close") for j in range(i-20,i+1)]
+                result["exit_policies"]=exit_paths(closes,prior,cost_pct)
                 trades[variant].append(dict(symbol=symbol,signal_date=days[i],
                     entry_date=days[i+1],last_date=days[i+16],**result))
         for v in all_variants:
@@ -292,6 +314,9 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 mean_net=mean(x["net_return"] for x in geometry_execution[v]) if geometry_execution[v] else None,
                 win_pct=100*mean(x["net_return"]>0 for x in geometry_execution[v]) if geometry_execution[v] else None) for v in STRUCTURE_VARIANTS}}
     report["statistical_research"]=research_report(days,pooled,cost_pct)
+    report["exit_policy_research"]={v:summarize_exits(rows) for v,rows in pooled.items()}
+    report["exposure_diagnostics"]={v:exposure_diagnostic(rows) for v,rows in pooled.items()}
+    report["exit_policy_limitations"]="Signal-close decisions execute at next observed close; not actual fills. Exposure diagnostic is not a portfolio backtest; complete paths only."
     return report
 
 
