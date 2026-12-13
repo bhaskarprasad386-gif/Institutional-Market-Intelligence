@@ -16,7 +16,9 @@ IST=timezone(timedelta(hours=5,minutes=30))
 
 def read(root,path):
     raw=(root/path).read_bytes()
-    return json.loads(raw),hashlib.sha256(raw).hexdigest()
+    obj=json.loads(raw)
+    if not isinstance(obj,dict):raise ValueError('Expected JSON object')
+    return obj,hashlib.sha256(raw).hexdigest()
 
 def build(root,now):
     data={};hashes={};errors=[];warnings=[]
@@ -67,11 +69,49 @@ def persist(root,result):
     tmp.write_text(json.dumps(result,allow_nan=False,separators=(",",":")),encoding="utf-8")
     tmp.replace(path)
 
+def reuse_or_preview(root,now):
+    """An ordinary code deployment never polls third-party catalyst feeds.
+    Use only a persisted, hash-matched EOD manifest. If unavailable, publish
+    local sector preview and omit incompatible optional snapshots from this build.
+    """
+    try:
+        manifest,_=read(root,"sector-eod-readiness.json")
+        fo,_=read(root,FILES["futures"])
+        required=set(FILES.values())|{"nse-cash-delivery/"+fo["marketDate"]+".json"}
+        hashes=manifest["hashes"]
+        if (manifest.get("status") in ("DEGRADED_RESEARCH","RESEARCH_READY")
+            and manifest.get("market_date")==fo["marketDate"] and required.issubset(hashes)
+            and all(read(root,p)[1]==hashes[p] for p in required)):
+            print("Reusing validated EOD snapshot:",manifest["market_date"])
+            return manifest
+    except (OSError,ValueError,KeyError,TypeError):pass
+    try:
+        from .build_positional_sector import build as local_sector
+    except ImportError:
+        from build_positional_sector import build as local_sector
+    sector=local_sector(root)
+    path=root/FILES["sector"]
+    tmp=path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(sector,allow_nan=False,separators=(",",":")),encoding="utf-8")
+    tmp.replace(path)
+    for k in ("options","catalysts"):
+        (root/FILES[k]).unlink(missing_ok=True)
+    result=dict(status="LOCAL_PREVIEW_ONLY",market_date=sector.get("market_date"),
+        observed_at=now,errors=[],warnings=["NO_VALIDATED_PERSISTED_EOD_BUNDLE"],
+        production_certified=False,hashes={})
+    persist(root,result)
+    return result
+
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--root",type=Path,default=Path("public/data"))
+    p.add_argument("--reuse-or-preview",action="store_true")
     a=p.parse_args()
-    result=build(a.root,datetime.now(timezone.utc).isoformat())
+    now=datetime.now(timezone.utc).isoformat()
+    if a.reuse_or_preview:
+        print(json.dumps(reuse_or_preview(a.root,now),indent=2))
+        raise SystemExit(0)
+    result=build(a.root,now)
     persist(a.root,result)
     print(json.dumps(result,indent=2))
     if result["status"]=="BLOCKED":raise SystemExit(1)
