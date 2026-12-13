@@ -13,7 +13,7 @@ try:
     from .positional_execution import simulate, bar_valid
     from .positional_statistics import path_quality, research_report
     from .positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
-    from .positional_volatility import candidates as volatility_candidates, VARIANTS as VOLATILITY_VARIANTS
+    from .positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
     from .positional_exits import exit_paths, summarize_exits, exposure_diagnostic
     from .positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from .positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
@@ -21,7 +21,7 @@ except ImportError:
     from positional_execution import simulate, bar_valid
     from positional_statistics import path_quality, research_report
     from positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
-    from positional_volatility import candidates as volatility_candidates, VARIANTS as VOLATILITY_VARIANTS
+    from positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
     from positional_exits import exit_paths, summarize_exits, exposure_diagnostic
     from positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
@@ -232,11 +232,14 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
         payload=json.loads(path.read_text())
         if payload["marketDate"]!=day:
             raise ValueError("Options archive date mismatch")
-        option_days.append(option_snapshot(payload["rows"],day,cash[i],futures[i]))
+        snapshot=option_snapshot(payload["rows"],day,cash[i],futures[i])
+        realized_context(snapshot,cash[i],cash[max(0,i-20):i])
+        option_days.append(snapshot)
     report["volatility_coverage"]={
         "model_symbol_days":sum(bool(x.get("volatility_model")) for d in option_days if d for x in d.values()),
         "skew_symbol_days":sum(x.get("volatility_model",{}).get("wing_skew_vol_points") is not None for d in option_days if d for x in d.values()),
         "term_structure_symbol_days":sum(x.get("iv_term_slope_vol_points") is not None for d in option_days if d for x in d.values()),
+        "realized_context_symbol_days":sum("realized_vol_20_pct" in x for d in option_days if d for x in d.values()),
         "wall_migration_symbol_days":sum("call_wall_shift_pct" in x for d in option_days if d for x in d.values()),
         "model":"Black-76 European, futures settlement reference, constant 6% annual rate hypothesis",
         "limitations":"Model estimates from EOD prices; non-synchronous closes and stale settlement can affect results. Unsigned gamma concentration is not dealer exposure."
