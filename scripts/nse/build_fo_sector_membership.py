@@ -64,6 +64,37 @@ def persist(root,result):
         path=root/"fo-sector-observations"/(day+".json")
         if not path.exists():atomic(path,result)
 
+def observed_memberships(root,days):
+    """Latest previously observed classification as of signal-day 15:30 IST.
+    This is an observed proxy, not a verified historical effective-date list.
+    Never use an evening observation for that same day's close signal.
+    """
+    observations=[]
+    for path in sorted((root/"fo-sector-observations").glob("????-??-??.json")):
+        try:
+            p=json.loads(path.read_text())
+            t=datetime.fromisoformat(p["observed_at"])
+            if t.tzinfo is None or p["status"]!="FETCHED" or t.astimezone(IST).date().isoformat()!=path.stem:
+                continue
+            mapping={x["symbol"]:x["sector"] for x in p["stocks"] if x.get("symbol") and x.get("sector")}
+            if len(mapping)!=len(p["stocks"]) or len(mapping)!=p["mapped_count"] or len(mapping)<50:
+                continue
+            observations.append((t,mapping))
+        except (ValueError,KeyError,TypeError,OSError,AttributeError):
+            continue
+    observations.sort(key=lambda x:x[0])
+    result={}
+    i=0
+    latest=None
+    for day in sorted(days):
+        cutoff=datetime.fromisoformat(day+"T15:30:00").replace(tzinfo=IST)
+        while i<len(observations) and observations[i][0]<=cutoff:
+            latest=observations[i]
+            i+=1
+        if latest and cutoff-latest[0]<=timedelta(days=7):
+            result[day]=latest[1]
+    return result
+
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--root",type=Path,default=Path("public/data"))
