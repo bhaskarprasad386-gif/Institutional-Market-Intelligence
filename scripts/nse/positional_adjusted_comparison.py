@@ -62,6 +62,9 @@ def compare(days,cash,futures,accepted,unresolved_events,cost=.3):
         rows={a:[] for a in ARMS}
         blocked={a:{} for a in ARMS}
         difference=Counter()
+        guarded_rows={a:[] for a in ARMS}
+        guarded_counts={a:Counter() for a in ARMS}
+        guarded_blocked={a:{} for a in ARMS}
         for i in range(max(60,start),end-16):
             day=days[i]
             for symbol,current in futures[i].items():
@@ -83,6 +86,23 @@ def compare(days,cash,futures,accepted,unresolved_events,cost=.3):
                     if not geom:continue
                     c=counts[arm]
                     c["eligible"]+=1
+                    # Independent next-close conditional-entry proxy. Decide
+                    # using only the next observed close, before reading outcomes.
+                    gc=guarded_counts[arm]
+                    gc["eligible"]+=1
+                    if guarded_blocked[arm].get(symbol,-1)>=i:
+                        gc["overlap_skipped"]+=1
+                    else:
+                        entry=cash[i+1].get(symbol,{}).get("close")
+                        status=("ACTION_BOUNDARY" if (symbol,days[i+1]) in accepted else
+                                entry_geometry_at_price(geom,entry,cost))
+                        gc["entry_"+status]+=1
+                        if status=="VALID":
+                            guarded_blocked[arm][symbol]=i+16
+                            path=[d.get(symbol,{}).get("close") for d in cash[i+1:i+17]]
+                            value=outcome(symbol,days[i+1:i+17],path,accepted,cost)
+                            if value is None:gc["missing_forward_path"]+=1
+                            else:guarded_rows[arm].append(dict(value,symbol=symbol,signal_date=day))
                     if blocked[arm].get(symbol,-1)>=i:
                         c["overlap_skipped"]+=1
                         continue
@@ -100,7 +120,9 @@ def compare(days,cash,futures,accepted,unresolved_events,cost=.3):
                         c["next_close_"+entry_geometry_at_price(geom,prices[0],cost)]+=1
                     rows[arm].append(dict(result,symbol=symbol,signal_date=day))
         splits[label]=dict(signal_difference=dict(difference),
-            arms={a:summarize(rows[a],counts[a]) for a in ARMS})
+            arms={a:summarize(rows[a],counts[a]) for a in ARMS},
+            conditional_entry_arms={a:summarize(guarded_rows[a],guarded_counts[a]) for a in ARMS})
     return dict(status="EXPLORATORY_PARTIAL_ADJUSTMENT",production_certified=False,
         entry="next-session close proxy",cost_pct=cost,splits=splits,
+        conditional_entry_policy="Independent next-close validity decision, no future outcome filter; assumes close observation and fill coincide. Not executable intraday or a validated limit order model.",
         limitations="Fixed exploratory geometry plus cash participation and OI rules, not all 28 variants. Both arms use the same partial forward adjustment. Unresolved price jumps remain included. Missing OHLC, historical options, fundamentals and complete corporate actions prevent certification.")
