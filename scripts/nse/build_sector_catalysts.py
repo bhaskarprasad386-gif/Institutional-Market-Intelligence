@@ -61,6 +61,13 @@ def parse_rss(raw,source,aliases,now):
 
 def build(root,now,fetcher=fetch,sector_file=None):
     p=json.loads((root/"nifty50-constituents.json").read_text())
+    scope="CURRENT_NIFTY50_STOCK_SUBSET"
+    expanded=root/"fo-sector-membership-latest.json"
+    if expanded.exists():
+        broad=json.loads(expanded.read_text())
+        if broad.get("status")=="FETCHED" and broad.get("mapped_count",0)>=50:
+            p=broad
+            scope="CURRENT_FO_CLASSIFICATION_PREVIEW"
     membership={x["symbol"]:x["sector"] for x in p["stocks"] if x.get("symbol") and x.get("sector")}
     aliases={x["name"].casefold():x["symbol"] for x in p["stocks"] if x.get("name") and x.get("symbol")}
     statuses={}; discovery=[]
@@ -92,7 +99,7 @@ def build(root,now,fetcher=fetch,sector_file=None):
     result['fundamental_leaders']=summarize_leading(leading,membership,now)
     result['revision_momentum']=revision_momentum(revisions,membership,now)
     result['public_broker_news']=public
-    result.update(sources=statuses,membership_scope="CURRENT_NIFTY50_STOCK_SUBSET",discovery_count=len(discovery),
+    result.update(sources=statuses,membership_scope=scope,discovery_count=len(discovery),
         discovery=sorted(discovery,key=lambda r:time(r["published_at"]),reverse=True)[:50])
     sector_file=sector_file or root/"sector-rotation-latest.json"
     derivative_file=root/"sector-options-latest.json"
