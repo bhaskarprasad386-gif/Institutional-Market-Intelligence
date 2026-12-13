@@ -13,11 +13,13 @@ try:
     from .positional_backtest import load
     from .positional_corporate_actions import load_actions,reconcile,adjusted_path
     from .positional_data_audit import audit
+    from .positional_calendar_integrity import compare as calendar_compare
 except ImportError:
     from positional_intelligence_archive import timestamp,IST,persist,REQUIRED,digest
     from positional_backtest import load
     from positional_corporate_actions import load_actions,reconcile,adjusted_path
     from positional_data_audit import audit
+    from positional_calendar_integrity import compare as calendar_compare
 HORIZONS=(1,3,5,10,15)
 def positive(v):return isinstance(v,(int,float)) and not isinstance(v,bool) and isfinite(v) and v>0
 
@@ -151,6 +153,7 @@ def main():
     p.add_argument("--root",type=Path,default=Path("public/data"));p.add_argument("--archive",type=Path,required=True)
     p.add_argument("--authorize-storage",action="store_true");p.add_argument("--authorize-public-redistribution",action="store_true")
     p.add_argument("--evaluate",action="store_true");p.add_argument("--output",type=Path)
+    p.add_argument("--calendar",type=Path,help="Require exact continuity against reviewed session dates before evaluating")
     a=p.parse_args();now=datetime.now(timezone.utc).isoformat()
     if not a.evaluate:
         print(json.dumps(capture(a.root,a.archive,now,a.authorize_storage,a.authorize_public_redistribution)));return
@@ -161,7 +164,16 @@ def main():
     events=audit(days,cash,futures,[None]*len(days))["events"]
     _,accepted=reconcile(events,load_actions())
     records=[json.loads(x.read_text()) for x in sorted(a.archive.glob("*.json"))]
+    continuity=None
+    if a.calendar:
+        continuity=calendar_compare(json.loads(a.calendar.read_text()),days)
+        observed_dates=[r["market_date"] for r in records]
+        if (continuity["status"]!="CONTINUITY_MATCHED" or
+            any(d<continuity["from_date"] or d>continuity["to_date"] for d in observed_dates) or
+            days and days[-1]>continuity["to_date"]):
+            raise ValueError("Reviewed calendar gaps or insufficient range; outcomes not overwritten")
     report=evaluate(records,days,cash,accepted,events,now)
+    report["calendar_continuity"]=continuity or {"status":"NOT_INDEPENDENTLY_REVIEWED"}
     if a.authorize_public_redistribution and "public" in a.output.resolve().parts:report.pop("observations")
     a.output.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=a.output.parent,mode="w",encoding="utf-8",delete=False) as f:
