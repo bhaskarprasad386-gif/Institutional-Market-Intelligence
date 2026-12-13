@@ -90,3 +90,15 @@ python scripts/nse/positional_daily_private_sync.py --repo . --workspace "$WORK"
 Optionally pass `--calendar "$WORK/disclosures/reviewed-calendar.json"` for reviewed continuity evidence. A successful sync with incomplete inputs returns `SYNC_COMPLETE_RESEARCH_GAPS`, not production readiness. The report is stored at `$WORK/reports/daily-archive-sync.json`. A pre-existing source-access block is respected; online acquisition is never resumed by this operation. The normalized cash archive is supplemented only when the original stock/date/close matches, and a baseline conflict stops the operation. Legacy derivatives sessions before 8 July 2024 require lawfully obtained legacy files; they are not requested from the UDiFF URL.
 
 This operation must be run on a real persistent, private filesystem. Do not configure a recurring job in an ephemeral GitHub runner. The existing separate index-trading VPS is not selected or modified by this runbook. Before scheduling, confirm storage capacity, filesystem ownership, source permissions, retained backups and a successful local execution.
+
+## Independent project boundary and recovery checklist
+
+This workspace, scheduler, backup destination and any future host must be dedicated to Institutional-Market-Intelligence. Do not use the separate Algo-trading repository, broker credentials, VPS, services or storage.
+
+After an offline sync, generate the exact pending file checklist:
+
+```bash
+python scripts/nse/positional_recovery_checklist.py --workspace "$WORK"
+```
+
+Optional reviewed calendar input adds wholly missing trading sessions. The checklist distinguishes local files awaiting import/review, duplicate inputs, legacy-format FO reports and access-review-required downloads. It contains filenames and official report-page references, not raw exchange data or confirmation that a file is downloadable. The research CI artifact also contains a baseline checklist with the previous HTTP 403 restriction explicitly retained. No source access attempt is made.
