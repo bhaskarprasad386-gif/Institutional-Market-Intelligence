@@ -15,6 +15,7 @@ try:
     from .positional_oi_integrity import audit as oi_integrity_audit
     from .positional_common_oi import audit as common_oi_audit
     from .positional_rollover_intelligence import run as rollover_research
+    from .positional_early_accumulation import run as early_accumulation_research
     from .positional_sector_rollover import profiles as rollover_profiles,aggregate as aggregate_rollover,summarize as summarize_rollover
     from .positional_rollover_confluence import overlay as rollover_overlay
     from .positional_adjusted_comparison import compare as compare_adjusted
@@ -37,6 +38,7 @@ except ImportError:
     from positional_oi_integrity import audit as oi_integrity_audit
     from positional_common_oi import audit as common_oi_audit
     from positional_rollover_intelligence import run as rollover_research
+    from positional_early_accumulation import run as early_accumulation_research
     from positional_sector_rollover import profiles as rollover_profiles,aggregate as aggregate_rollover,summarize as summarize_rollover
     from positional_rollover_confluence import overlay as rollover_overlay
     from positional_adjusted_comparison import compare as compare_adjusted
@@ -271,6 +273,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
     report["futures_oi_integrity"]=oi_integrity_audit(days,futures,load_actions(),report["archive_integrity"]["events"])
     report["common_expiry_oi_research"]=common_oi_audit(days,futures,report["archive_integrity"]["events"])
     report["advanced_rollover_research"]=rollover_research(days,cash,futures,accepted_actions,report["archive_integrity"]["events"],cost_pct)
+    report["early_accumulation_timing_research"]=early_accumulation_research(days,cash,futures,accepted_actions,report["archive_integrity"]["events"],cost_pct)
     action_report["signal_price_structure_diagnostics"]=structure_diagnostics(days,cash,futures,accepted_actions,cost_pct)
     action_report["cash_participation_diagnostics"]=participation_diagnostics(days,cash,futures,accepted_actions)
     adjusted_outcomes={v:[] for v in all_variants}
