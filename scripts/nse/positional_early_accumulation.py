@@ -11,11 +11,13 @@ try:
     from .positional_common_oi import common_contract_features
     from .positional_sector_rollover import profiles
     from .positional_adjusted_comparison import outcome
+    from .positional_breakout_quality import candle_acceptance,participation_persistence,rollover_cost_alignment,compare as quality_compare
 except ImportError:
     from positional_accumulation import cash_features
     from positional_common_oi import common_contract_features
     from positional_sector_rollover import profiles
     from positional_adjusted_comparison import outcome
+    from positional_breakout_quality import candle_acceptance,participation_persistence,rollover_cost_alignment,compare as quality_compare
 
 ARMS=("PRE_BREAKOUT_ACCUMULATION","TRIGGERED_ACCUMULATION",
       "PRE_BREAKOUT_ROLLOVER","TRIGGERED_ROLLOVER")
@@ -255,7 +257,10 @@ def run(days,cash,futures,actions,events,cost=.3,memberships=None,option_days=No
                     c["oi_unconfirmed"]+=1;continue
                 guard=breakout_guard([r.get(s) for r in cash[i-25:i+1]],g,f,[r.get(s) for r in futures[i-5:i+1]])
                 if g["state"]=="TRIGGER":c["signal_guard_"+guard]+=1
-                prepared.setdefault(i,[]).append((s,g,guard))
+                quality=dict(CANDLE_ACCEPTANCE=candle_acceptance([r.get(s) for r in cash[i-25:i+1]],g),
+                    PARTICIPATION_PERSISTENCE=participation_persistence([r.get(s) for r in cash[i-25:i+1]],
+                        [r.get(s) for r in futures[i-5:i+1]],f))
+                prepared.setdefault(i,[]).append((s,g,guard,quality))
     requested={days[j] for i in prepared for j in range(max(0,i-2),i+1)}
     # Accepted action dates also reset profile history.
     roll_events=events+[dict(symbol=s,date=d) for s,d in actions]
@@ -263,12 +268,15 @@ def run(days,cash,futures,actions,events,cost=.3,memberships=None,option_days=No
     result={}
     for label,(start,end) in zip(("development","validation","holdout"),splits):
         c=counts[label];rows={a:[] for a in ALL_ARMS};blocked={a:{} for a in ALL_ARMS}
+        quality_rows={"PRE":[],"TRIGGER":[]}
         for i in range(max(25,start),end-16):
             candidates=prepared.get(i,())
             membership=memberships.get(days[i],{})
             features=(rotation_features(cash[i-25:i+1],futures[i],days[i-25],days[i],boundaries)
                       if candidates and membership else {})
-            for s,g,guard in candidates:
+            for s,g,guard,quality in candidates:
+                quality=dict(quality,ROLLOVER_COST_ALIGNMENT=rollover_cost_alignment(
+                    [rolls.get(days[j],{}).get(s) for j in range(i-2,i+1)]))
                 arms=[ARMS[0] if g["state"]=="PRE" else ARMS[1]]
                 p=rolls.get(days[i],{}).get(s)
                 if p and p["roll_percentile"]>=75 and p["cost_percentile"]>=75 and p["cost"]>0:
@@ -314,13 +322,17 @@ def run(days,cash,futures,actions,events,cost=.3,memberships=None,option_days=No
                     blocked[a][s]=i+16
                     prices=[d.get(s,{}).get("close") for d in cash[i+1:i+17]]
                     v=outcome(s,days[i+1:i+17],prices,actions,cost)
+                    if a in ARMS[:2]:
+                        quality_rows[g["state"]].append(dict(gates=quality,
+                            outcome=dict(v,symbol=s,signal_date=days[i]) if v is not None else None))
                     if v is None:
                         c[a+"_missing_path"]+=1;continue
                     rows[a].append(dict(v,symbol=s,signal_date=days[i]))
         result[label]=dict(counts=dict(c),variants={a:summarize(rows[a]) for a in ARMS},
             guarded_variants={a:summarize(rows[a]) for a in GUARDED_ARMS},
             sector_variants={a:summarize(rows[a]) for a in SECTOR_ARMS},
-            migration_variants={a:summarize(rows[a]) for a in MIGRATION_ARMS})
+            migration_variants={a:summarize(rows[a]) for a in MIGRATION_ARMS},
+            breakout_quality_comparison={k:quality_compare(v,summarize) for k,v in quality_rows.items()})
     return dict(status="EXPLORATORY",production_certified=False,splits=result,
         sector_coverage=dict(membership_sessions=sum(bool(memberships.get(d)) for d in days),
             option_sessions=sum(bool(x) for x in option_days) if option_days is not None else 0,
