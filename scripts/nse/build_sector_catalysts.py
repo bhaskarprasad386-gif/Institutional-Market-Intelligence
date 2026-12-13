@@ -14,10 +14,12 @@ from xml.etree import ElementTree as ET
 try:
     from .positional_catalysts import summarize,time
     from .positional_public_broker import collect as collect_public_broker
+    from .positional_sector_confluence import combine
     from .positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
 except ImportError:
     from positional_catalysts import summarize,time
     from positional_public_broker import collect as collect_public_broker
+    from positional_sector_confluence import combine
     from positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
 
 FEEDS={
@@ -57,7 +59,7 @@ def parse_rss(raw,source,aliases,now):
           published_at=published.isoformat(),observed_at=now,kind="DISCOVERY_ONLY"))
     return rows
 
-def build(root,now,fetcher=fetch):
+def build(root,now,fetcher=fetch,sector_file=None):
     p=json.loads((root/"nifty50-constituents.json").read_text())
     membership={x["symbol"]:x["sector"] for x in p["stocks"] if x.get("symbol") and x.get("sector")}
     aliases={x["name"].casefold():x["symbol"] for x in p["stocks"] if x.get("name") and x.get("symbol")}
@@ -92,14 +94,20 @@ def build(root,now,fetcher=fetch):
     result['public_broker_news']=public
     result.update(sources=statuses,membership_scope="CURRENT_NIFTY50_STOCK_SUBSET",discovery_count=len(discovery),
         discovery=sorted(discovery,key=lambda r:time(r["published_at"]),reverse=True)[:50])
+    sector_file=sector_file or root/"sector-rotation-latest.json"
+    derivative_file=root/"sector-options-latest.json"
+    sector=json.loads(sector_file.read_text()) if sector_file.exists() else {}
+    derivatives=json.loads(derivative_file.read_text()) if derivative_file.exists() else {}
+    result["confluence"]=combine(sector,derivatives,result)
     return result
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--root",type=Path,default=Path("public/data"))
     p.add_argument("--output",type=Path,default=Path("public/data/sector-catalysts-latest.json"))
+    p.add_argument("--sector-file",type=Path,default=None)
     a=p.parse_args()
-    result=build(a.root,datetime.now(timezone.utc).isoformat())
+    result=build(a.root,datetime.now(timezone.utc).isoformat(),sector_file=a.sector_file)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     tmp=a.output.with_suffix(".tmp")
     tmp.write_text(json.dumps(result,allow_nan=False,separators=(",",":")),encoding="utf-8")
