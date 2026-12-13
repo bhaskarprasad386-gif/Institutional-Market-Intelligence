@@ -5,7 +5,7 @@ import argparse
 import json
 import os
 import re
-from datetime import datetime,timezone
+from datetime import datetime,timezone,timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.request import Request,build_opener,HTTPRedirectHandler
@@ -64,18 +64,32 @@ def publication_time(raw):
     if t is None or t.tzinfo is None:raise ValueError("Unsupported or timezone-free publication time")
     return t
 
+def discovery_timestamp(raw,source):
+    """NSE's observed naive format is treated as local IST for display only.
+    This convention is not independently verified by a feed timezone contract.
+    The actual observation timestamp remains the causal availability bound."""
+    try:
+        return publication_time(raw),"EXPLICIT_ZONE"
+    except ValueError:
+        if source not in FEEDS:
+            raise
+        value=" ".join((raw or "").split())
+        if not re.fullmatch(r"\d{2}-[A-Za-z]{3}-\d{4} \d{2}:\d{2}:\d{2}",value):
+            raise
+        return datetime.strptime(value,"%d-%b-%Y %H:%M:%S").replace(tzinfo=timezone(timedelta(hours=5,minutes=30))),"NSE_LOCAL_IST_ASSUMED"
+
 def parse_rss(raw,source,aliases,now,diagnostics=None):
     if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper(): raise ValueError("Unsupported XML declaration")
     tree=ET.fromstring(raw)
     if tree.tag!="rss": raise ValueError("Expected RSS")
     rows=[]
     items=tree.findall("./channel/item")
-    counts={"items":len(items),"invalid_time":0,"invalid_link":0,"unmapped_or_ambiguous":0,"timestamp_samples":[]}
+    counts={"items":len(items),"invalid_time":0,"invalid_link":0,"unmapped_or_ambiguous":0,"timestamp_samples":[],"assumed_ist_count":0}
     for item in items:
         title=" ".join((item.findtext("title") or "").split())
         link=(item.findtext("link") or "").strip()
         stamp=item.findtext("pubDate") or item.findtext("{http://purl.org/dc/elements/1.1/}date") or ""
-        try: published=publication_time(stamp)
+        try: published,basis=discovery_timestamp(stamp,source)
         except (TypeError,ValueError):
             counts["invalid_time"]+=1
             if len(counts["timestamp_samples"])<3:counts["timestamp_samples"].append({"raw":stamp[:100],"reason":"UNSUPPORTED_OR_MISSING"})
@@ -84,6 +98,7 @@ def parse_rss(raw,source,aliases,now,diagnostics=None):
             counts["invalid_time"]+=1
             if len(counts["timestamp_samples"])<3:counts["timestamp_samples"].append({"raw":stamp[:100],"reason":"FUTURE_PUBLICATION"})
             continue
+        if basis=="NSE_LOCAL_IST_ASSUMED":counts["assumed_ist_count"]+=1
         u=urlparse(link)
         if u.scheme!="https" or not u.hostname or not (u.hostname=="nseindia.com" or u.hostname.endswith(".nseindia.com") or u.hostname=="nseindia.in" or u.hostname.endswith(".nseindia.in")):
             counts["invalid_link"]+=1
@@ -100,7 +115,7 @@ def parse_rss(raw,source,aliases,now,diagnostics=None):
             counts["unmapped_or_ambiguous"]+=1
             continue
         rows.append(dict(symbol=found.pop(),source=source,source_url=link,
-          published_at=published.isoformat(),observed_at=now,kind="DISCOVERY_ONLY"))
+          published_at=published.isoformat(),publication_time_basis=basis,observed_at=now,kind="DISCOVERY_ONLY"))
     if diagnostics is not None:diagnostics.update(counts)
     return rows
 
