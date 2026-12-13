@@ -77,3 +77,16 @@ python scripts/nse/positional_prospective.py --root "$WORK/normalized" --archive
 ```
 
 Calendar-gated evaluation fails before replacing its output on detected gaps or insufficient reviewed range. Without a calendar, prospective reports remain explicitly unreviewed for continuity. No calendar source file, persistent scheduler, or live workspace is installed by this repository change.
+
+## Repeatable private daily operation
+
+After initialization and lawful local delivery of raw reports (no network acquisition by this command), run:
+
+```bash
+umask 077
+python scripts/nse/positional_daily_private_sync.py --repo . --workspace "$WORK" --authorize-storage
+```
+
+Optionally pass `--calendar "$WORK/disclosures/reviewed-calendar.json"` for reviewed continuity evidence. A successful sync with incomplete inputs returns `SYNC_COMPLETE_RESEARCH_GAPS`, not production readiness. The report is stored at `$WORK/reports/daily-archive-sync.json`. A pre-existing source-access block is respected; online acquisition is never resumed by this operation. The normalized cash archive is supplemented only when the original stock/date/close matches, and a baseline conflict stops the operation. Legacy derivatives sessions before 8 July 2024 require lawfully obtained legacy files; they are not requested from the UDiFF URL.
+
+This operation must be run on a real persistent, private filesystem. Do not configure a recurring job in an ephemeral GitHub runner. The existing separate index-trading VPS is not selected or modified by this runbook. Before scheduling, confirm storage capacity, filesystem ownership, source permissions, retained backups and a successful local execution.
