@@ -10,7 +10,7 @@ type Sector = {
 };
 type Snapshot = {
   status: string; market_date?: string; membership_mode?: string;
-  membership_timestamp?: string; mapped_fo_stocks?: number; eligible_market_stocks?: number;
+  membership_timestamp?: string; membership_key?: string; mapped_fo_stocks?: number; eligible_market_stocks?: number;
   sectors: Record<string, Sector>; limitations?: string;
 };
 const signed = (x: number | null | undefined) => x == null || !Number.isFinite(x) ? "—" : (x > 0 ? "+" : "") + x.toFixed(2);
@@ -30,7 +30,7 @@ type RevisionMomentum = {recent_stocks:number;prior_stocks:number;recent_balance
 type LeadingSector = {mapped_stocks:number;layers:Record<string,LeadingLayer>};
 type PublicBrokerNews = {status:string;matched:number;attribution:string;attribution_url:string;records:{publisher:string;source_url:string;seen_at:string;brokers:string[];symbols:string[]}[]};
 type SectorDerivatives = {status:string;members:number;pcr_covered:number;iv_covered:number;median_oi_pcr:number|null;median_pcr_change:number|null;median_volume_pcr:number|null;median_atm_iv_pct:number|null;median_skew_vol_points:number|null;median_term_slope_vol_points:number|null;call_wall_release_breadth:number|null};
-type DerivativesSnapshot = {status:string;market_date:string;membership_mode?:string;membership_timestamp?:string;eligible_stock_options:number;sectors:Record<string,SectorDerivatives>};
+type DerivativesSnapshot = {status:string;market_date:string;membership_mode?:string;membership_timestamp?:string;membership_key?:string;eligible_stock_options:number;sectors:Record<string,SectorDerivatives>};
 type CatalystSnapshot = {public_broker_news?:PublicBrokerNews;fundamental_leaders?:{sectors:Record<string,LeadingSector>;rejected:number;conflicting_disclosures:number};revision_momentum?:Record<string,RevisionMomentum>;asof:string;sectors:Record<string,CatalystSector>;sources:Record<string,{status:string;matched?:number;received?:number}>;discovery_count:number;discovery:{symbol:string;source:string;source_url:string;published_at:string}[]};
 const phases = ["LEADING", "EMERGING", "WEAKENING", "LAGGING", "NEUTRAL"];
 const colors: Record<string,string> = { LEADING: "#16a34a", EMERGING: "#0891b2", WEAKENING: "#d97706", LAGGING: "#dc2626", NEUTRAL: "#64748b" };
@@ -70,7 +70,7 @@ export default function SectorRotation() {
       .catch(()=>{if(!controller.signal.aborted)setDerivativeStatus("No sector options snapshot available");});
     return ()=>controller.abort();
   },[]);
-  const derivativesMatched=!!data&&!!derivatives&&data.market_date===derivatives.market_date&&data.membership_mode===derivatives.membership_mode&&data.membership_timestamp===derivatives.membership_timestamp;
+  const derivativesMatched=!!data&&!!derivatives&&data.market_date===derivatives.market_date&&data.membership_mode===derivatives.membership_mode&&!!data.membership_key&&data.membership_key===derivatives.membership_key;
   const all = Object.entries(data?.sectors ?? {});
   const rows = all.filter(([,x]) => phase === "ALL" || x.phase === phase)
     .sort((a,b) => order === "strength" ? a[1].relative5_rank-b[1].relative5_rank :
