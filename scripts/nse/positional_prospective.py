@@ -29,6 +29,8 @@ def build(sector,catalysts,manifest,now):
         return None,"UNMATCHED_READINESS"
     if not digest(key) or master.get("market_date")!=day or master.get("membership_key")!=key:
         return None,"UNMATCHED_MASTER"
+    if master.get("status")!="RESEARCH_ONLY" or master.get("production_certified") is not False:
+        return None,"MASTER_EVIDENCE_UNCONFIRMED"
     try:observed=timestamp(master["asof"]);ready=timestamp(manifest["observed_at"])
     except (ValueError,TypeError,KeyError,AttributeError):return None,"MISSING_OBSERVATION"
     if not datetime.combine(local.date(),clock(15,30),IST)<=observed<=ready<=t:return None,"OBSERVATION_ORDER_MISMATCH"
