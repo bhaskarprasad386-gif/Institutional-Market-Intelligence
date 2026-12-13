@@ -21,7 +21,63 @@ ARMS=("PRE_BREAKOUT_ACCUMULATION","TRIGGERED_ACCUMULATION",
       "PRE_BREAKOUT_ROLLOVER","TRIGGERED_ROLLOVER")
 GUARDED_ARMS=("TRIGGER_PARTICIPATION_GUARD","TRIGGER_PERSISTENT_ROLLOVER",
               "TRIGGER_NEXT_CLOSE_HOLD","TRIGGER_HOLD_PERSISTENT_ROLLOVER")
-ALL_ARMS=ARMS+GUARDED_ARMS
+SECTOR_ARMS=("PRE_EMERGING_LEADER","TRIGGER_EMERGING_LEADER","PRE_LEADING_SECTOR",
+             "TRIGGER_LEADING_SECTOR","SECTOR_FADING_CONTROL",
+             "SECTOR_ALIGNED_ROLLOVER","SECTOR_ALIGNED_ROLLOVER_PCR")
+ALL_ARMS=ARMS+GUARDED_ARMS+SECTOR_ARMS
+
+def rotation_features(window,universe,day_start,day_end,boundaries):
+    """Same stock cohort over both five-session windows; action-aware."""
+    out={}
+    for s in universe:
+        if any(day_start<d<=day_end for d in boundaries.get(s,())):continue
+        rows=[d.get(s) for d in window]
+        if len(rows)!=26 or any(not r for r in rows):continue
+        x=cash_features(rows[:-1],rows[-1])
+        if x is None:continue
+        old=100*(rows[-6]["close"]/rows[-11]["close"]-1)
+        out[s]=dict(ret5=x["ret5"],ret20=x["ret20"],previous5=old,
+            delivery=x["delivery_value_ratio"]>=1.2 and x["delivery_share_change_pp"]>=3)
+    return out
+
+def rotation_context(symbol,features,membership,universe,min_market=30,min_peers=4):
+    """Exclude candidate from both benchmark and sector peer confirmation."""
+    sector=membership.get(symbol)
+    if not isinstance(sector,str) or not sector.strip():return None,"MISSING_MEMBERSHIP"
+    if symbol not in features:return None,"MISSING_STOCK_FEATURES"
+    broad=[x for s,x in features.items() if s!=symbol]
+    if len(broad)<min_market or len(broad)<.7*max(1,len(universe)-1):
+        return None,"INSUFFICIENT_MARKET"
+    peers=[s for s in universe if s!=symbol and membership.get(s)==sector]
+    cohort=[features[s] for s in peers if s in features]
+    if len(cohort)<min_peers or len(cohort)<.7*len(peers):return None,"INSUFFICIENT_PEERS"
+    market5=median(x["ret5"] for x in broad)
+    peer5=median(x["ret5"] for x in cohort)
+    rel=peer5-market5
+    old=median(x["previous5"] for x in cohort)-median(x["previous5"] for x in broad)
+    rel20=median(x["ret20"] for x in cohort)-median(x["ret20"] for x in broad)
+    accel=rel-old
+    breadth=mean(x["ret5"]>market5 for x in cohort)
+    participation=mean(x["delivery"] for x in cohort)
+    phase="NEUTRAL"
+    if old>0 and rel<=0 and accel<=-.75 and breadth<=.4:phase="FADING"
+    elif rel>=.5 and accel>=.75 and breadth>=.6 and participation>=.4:
+        phase="EMERGING" if rel20<=0 else "LEADING"
+    elif rel>=.5 and rel20>0 and accel>=0 and breadth>=.6 and participation>=.4:
+        phase="LEADING"
+    return dict(phase=phase,relative5=rel,previous_relative5=old,relative20=rel20,
+        acceleration=accel,breadth=breadth,delivery_breadth=participation,
+        stock_relative5=features[s]["ret5"]-peer5,peer_count=len(cohort)),"OK"
+
+def pcr_context(option):
+    """Matched archive snapshot only; unsigned positioning hypothesis."""
+    if not option:return "MISSING"
+    p,put,call=(option.get(k) for k in ("pcr_change","put_oi_change_pct","call_oi_change_pct"))
+    if not all(isinstance(v,(float,int)) and not isinstance(v,bool) and isfinite(v) for v in (p,put,call)):
+        return "MISSING"
+    if p>=.05 and (put>=3 or call<=-3):return "SUPPORTIVE"
+    if p<=-.05 and (call>=3 or put<=-3):return "OPPOSING"
+    return "NEUTRAL"
 
 def positive(v):
     return isinstance(v,(int,float)) and not isinstance(v,bool) and isfinite(v) and v>0
@@ -117,9 +173,12 @@ def summarize(rows):
         positive3_positive15_pct=100*mean(r["net3"]>0 and r["net15"]>0 for r in rows) if n else None,
         net15_positive_pct=100*mean(r["net15"]>0 for r in rows) if n else None)
 
-def run(days,cash,futures,actions,events,cost=.3):
+def run(days,cash,futures,actions,events,cost=.3,memberships=None,option_days=None):
     if not len(days)==len(cash)==len(futures) or days!=sorted(set(days)):
         raise ValueError("Misaligned history")
+    memberships=memberships or {}
+    if option_days is not None and len(option_days)!=len(days):
+        raise ValueError("Misaligned options history")
     # Precompute only profiles on dates with cash setups. No future labels
     # enter setup, OI, percentile, or entry eligibility.
     boundaries=defaultdict(set)
@@ -153,7 +212,11 @@ def run(days,cash,futures,actions,events,cost=.3):
     for label,(start,end) in zip(("development","validation","holdout"),splits):
         c=counts[label];rows={a:[] for a in ALL_ARMS};blocked={a:{} for a in ALL_ARMS}
         for i in range(max(25,start),end-16):
-            for s,g,guard in prepared.get(i,()):
+            candidates=prepared.get(i,())
+            membership=memberships.get(days[i],{})
+            features=(rotation_features(cash[i-25:i+1],futures[i],days[i-25],days[i],boundaries)
+                      if candidates and membership else {})
+            for s,g,guard in candidates:
                 arms=[ARMS[0] if g["state"]=="PRE" else ARMS[1]]
                 p=rolls.get(days[i],{}).get(s)
                 if p and p["roll_percentile"]>=75 and p["cost_percentile"]>=75 and p["cost"]>0:
@@ -168,6 +231,21 @@ def run(days,cash,futures,actions,events,cost=.3):
                     if entry=="PASS":
                         arms.append(GUARDED_ARMS[2])
                         if persistent=="PASS":arms.append(GUARDED_ARMS[3])
+                ctx,reason=rotation_context(s,features,membership,futures[i])
+                c["rotation_context_"+reason]+=1
+                if ctx:
+                    phase=ctx["phase"]
+                    c["rotation_phase_"+phase]+=1
+                    if phase=="FADING":arms.append(SECTOR_ARMS[4])
+                    if phase in ("EMERGING","LEADING") and ctx["stock_relative5"]>=.5:
+                        arms.append(SECTOR_ARMS[(0 if phase=="EMERGING" else 2)+(g["state"]=="TRIGGER")])
+                        persistent=persistent_rollover([rolls.get(days[j],{}).get(s) for j in range(i-2,i+1)])
+                        c["sector_rollover_"+persistent]+=1
+                        opt=pcr_context((option_days[i] or {}).get(s) if option_days is not None else None)
+                        c["sector_pcr_"+opt]+=1
+                        if persistent=="PASS":
+                            arms.append(SECTOR_ARMS[5])
+                            if opt=="SUPPORTIVE":arms.append(SECTOR_ARMS[6])
                 for a in arms:
                     c[a+"_eligible"]+=1
                     if blocked[a].get(s,-1)>=i:
@@ -179,7 +257,12 @@ def run(days,cash,futures,actions,events,cost=.3):
                         c[a+"_missing_path"]+=1;continue
                     rows[a].append(dict(v,symbol=s,signal_date=days[i]))
         result[label]=dict(counts=dict(c),variants={a:summarize(rows[a]) for a in ARMS},
-            guarded_variants={a:summarize(rows[a]) for a in GUARDED_ARMS})
+            guarded_variants={a:summarize(rows[a]) for a in GUARDED_ARMS},
+            sector_variants={a:summarize(rows[a]) for a in SECTOR_ARMS})
     return dict(status="EXPLORATORY",production_certified=False,splits=result,
+        sector_coverage=dict(membership_sessions=sum(bool(memberships.get(d)) for d in days),
+            option_sessions=sum(bool(x) for x in option_days) if option_days is not None else 0,
+            historical_fundamentals="NOT_INTEGRATED_NO_POINT_IN_TIME_ARCHIVE"),
+        sector_policy="Leave-one-out candidate and fixed peer/market cohort, 70% coverage, dated membership only, no current-list backfill. Fading control is descriptive, not causal. PCR is optional unsigned context. No missing-source positive votes.",
         guarded_policy="Fixed signal-close turnover/delivery/common-OI gates; three same-expiry and same-bucket rollover observations; conditional next-close hold is an optimistic observation/fill proxy. All arms independently non-overlapping, no future outcome gate.",
-        limitations="Close-only setup and next-close fill proxy; no intraday execution or proof of institutional accumulation. Independent arms, fixed thresholds, previously inspected archive. No historical disclosed deals, options or fundamentals assumed.")
+        limitations="Close-only setup and next-close fill proxy; no intraday execution or proof of institutional accumulation. Independent arms, fixed thresholds, previously inspected archive. Historical options only when archived and matched; no historical disclosed deals or fundamentals assumed.")
