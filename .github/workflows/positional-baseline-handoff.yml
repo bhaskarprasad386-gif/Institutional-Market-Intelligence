@@ -6,28 +6,36 @@ on:
 permissions:
   contents: read
 jobs:
-  june-2024:
+  monthly:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        year: [2024, 2025, 2026]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           sparse-checkout: |
             public/data/nse-cash-delivery
-      - name: Package existing June cash baseline
-        shell: bash
+      - name: Package existing cash baseline by month
+        env:
+          YEAR: ${{ matrix.year }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/baseline"
-          cp public/data/nse-cash-delivery/2024-06-??.json "$RUNNER_TEMP/baseline/"
-          cd "$RUNNER_TEMP/baseline"
-          sha256sum *.json > SHA256SUMS
-          printf '%s\n' "$GITHUB_SHA" > SOURCE_COMMIT
-          ls *.json | wc -l
+          for file in public/data/nse-cash-delivery/"$YEAR"-??-??.json; do
+            name="$(basename "$file")"
+            month="${name:0:7}"
+            mkdir -p "$RUNNER_TEMP/baseline/$month"
+            cp "$file" "$RUNNER_TEMP/baseline/$month/"
+          done
+          for folder in "$RUNNER_TEMP"/baseline/*; do
+            (cd "$folder"; sha256sum *.json > SHA256SUMS; printf '%s\n' "$GITHUB_SHA" > SOURCE_COMMIT)
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: positional-cash-baseline-2024-06
+          name: positional-cash-baseline-${{ matrix.year }}
           path: ${{ runner.temp }}/baseline/
           retention-days: 1
           if-no-files-found: error
