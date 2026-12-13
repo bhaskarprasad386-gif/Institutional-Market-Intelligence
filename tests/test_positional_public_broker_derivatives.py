@@ -26,8 +26,13 @@ class PublicBrokerAndSectorDerivativesTests(unittest.TestCase):
         self.assertNotIn("direction",rows[0])
         self.assertEqual(rows[0]["source_url"],"https://example.org/news")
     def test_source_failure_and_empty_results(self):
-        self.assertEqual(collect(lambda url:b"rate limited",{},NOW)["status"],"UNAVAILABLE")
+        self.assertEqual(collect(lambda url:b"rate limited",{},NOW,pause=lambda _:None)["status"],"UNAVAILABLE")
         self.assertEqual(collect(lambda url:b'{"articles":[]}',{},NOW)["status"],"FETCHED")
+    def test_fallback_is_explicitly_partial(self):
+        answers=iter([b"rate limited",b'{"articles":[]}'])
+        result=collect(lambda _:next(answers),{},NOW,pause=lambda _:None)
+        self.assertEqual(result["status"],"PARTIAL_FALLBACK")
+        self.assertEqual(result["attempt_errors"][0]["error_type"],"JSONDecodeError")
     def test_sector_medians_and_missing_iv(self):
         sec={"IT":{"symbols":["A","B","C","D","E"]}}
         row=dict(oi_pcr=1.2,pcr_change=.1,volume_pcr=1.1,call_wall_shift_pct=1,
