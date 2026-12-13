@@ -102,3 +102,13 @@ python scripts/nse/positional_recovery_checklist.py --workspace "$WORK"
 ```
 
 Optional reviewed calendar input adds wholly missing trading sessions. The checklist distinguishes local files awaiting import/review, duplicate inputs, legacy-format FO reports and access-review-required downloads. It contains filenames and official report-page references, not raw exchange data or confirmation that a file is downloadable. The research CI artifact also contains a baseline checklist with the previous HTTP 403 restriction explicitly retained. No source access attempt is made.
+
+## Dedicated-host scheduler templates (not installed)
+
+The supplied `ops/systemd/imi-private-sync.service` and `imi-private-sync.timer` are templates for a **separate, explicitly selected Linux host only**. They must never be installed on the Algo-trading VPS. Proposed paths are `/opt/imi-research/checkout` and `/var/lib/imi-research`, with a dedicated unprivileged `imi-research` account. The service checks the exact configured Git origin, clean tracked checkout and non-root execution before synchronization. These checks are guardrails, not proof of physical host identity.
+
+After a dedicated host is selected, its operator must review storage capacity, provision the account and checkout, initialize the workspace under that account, and successfully run the dedicated sync entry point before installing the two templates. No automatic server provisioning or systemd installation is performed by CI.
+
+The proposed timer runs Monday–Friday at 20:00 IST, with missed-run catch-up disabled. It is an **offline import** schedule, not an NSE acquisition schedule and not an exchange-calendar detector. It requires a separately refreshed, reviewed checkout and authorized source files delivered locally; it never pulls Git changes or issues market-data requests. The service has a private network namespace, a read-only system tree except for its private workspace, and initial CPU/memory/task limits (50% of one CPU, 1 GiB, 32 tasks). These limits require real host profiling and may need adjustment.
+
+On the dedicated host only, after manual acceptance, review the units with `systemd-analyze verify` and the calendar expression with `systemd-analyze calendar 'Mon..Fri *-*-* 20:00:00 Asia/Kolkata'`. A passing unit syntax check does not prove runtime capacity or data availability. Do not enable the timer until the independent host and archive permissions have been confirmed.
