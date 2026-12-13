@@ -1,0 +1,26 @@
+[Unit]
+Description=Institutional Market Intelligence independent offline archive synchronization
+ConditionPathIsDirectory=/opt/imi-research/checkout
+ConditionPathIsDirectory=/var/lib/imi-research
+
+[Service]
+Type=oneshot
+User=imi-research
+Group=imi-research
+WorkingDirectory=/opt/imi-research/checkout
+ExecStart=/usr/bin/python3 /opt/imi-research/checkout/scripts/nse/positional_dedicated_sync.py --repo /opt/imi-research/checkout --workspace /var/lib/imi-research --authorize-storage
+Environment=PYTHONDONTWRITEBYTECODE=1
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/var/lib/imi-research
+CapabilityBoundingSet=
+CPUQuota=50%
+MemoryMax=1G
+TasksMax=32
+TimeoutStartSec=30min
