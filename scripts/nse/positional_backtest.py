@@ -13,6 +13,7 @@ try:
     from .positional_execution import simulate, bar_valid
     from .positional_data_audit import audit as archive_audit, sensitivity as discontinuity_sensitivity
     from .positional_oi_integrity import audit as oi_integrity_audit
+    from .positional_adjusted_comparison import compare as compare_adjusted
     from .positional_corporate_actions import load_actions, reconcile, adjusted_path, structure_diagnostics, participation_diagnostics, summarize as summarize_actions
     from .positional_statistics import path_quality, research_report
     from .positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
@@ -30,6 +31,7 @@ except ImportError:
     from positional_execution import simulate, bar_valid
     from positional_data_audit import audit as archive_audit, sensitivity as discontinuity_sensitivity
     from positional_oi_integrity import audit as oi_integrity_audit
+    from positional_adjusted_comparison import compare as compare_adjusted
     from positional_corporate_actions import load_actions, reconcile, adjusted_path, structure_diagnostics, participation_diagnostics, summarize as summarize_actions
     from positional_statistics import path_quality, research_report
     from positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
@@ -430,6 +432,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
     report["accumulation_research"]["coverage"]=dict(accumulation_coverage)
     report["statistical_research"]=research_report(days,pooled,cost_pct)
     report["corporate_action_research"]["forward_close_diagnostics"]={v:summarize_actions(rows) for v,rows in adjusted_outcomes.items()}
+    report["adjusted_strategy_comparison"]=compare_adjusted(days,cash,futures,accepted_actions,action_report["events"],cost_pct)
     report["unreconciled_price_sensitivity"]={v:discontinuity_sensitivity(rows) for v,rows in pooled.items()}
     report["exit_policy_research"]={v:summarize_exits(rows) for v,rows in pooled.items()}
     report["exposure_diagnostics"]={v:exposure_diagnostic(rows) for v,rows in pooled.items()}
