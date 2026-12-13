@@ -19,13 +19,20 @@ def load_actions(path=None):
         key=(r["symbol"],r["ex_date"])
         f=r["factor"]
         url=urlparse(r["source_url"])
-        if (key in out or not r["symbol"] or r["kind"] not in ("BONUS","SPLIT")
+        if (key in out or not r["symbol"] or r["kind"] not in ("BONUS","SPLIT","SPLIT_AND_BONUS")
             or not isinstance(f,(int,float)) or isinstance(f,bool) or not isfinite(f) or f<=1
             or date.fromisoformat(r["published_date"])>=date.fromisoformat(r["ex_date"])
             or url.scheme!="https" or url.hostname!="nsearchives.nseindia.com"
             or url.username or url.password or not url.path.startswith("/content/circulars/")
             or not r["circular"].startswith("NSE/FAOP/")):
             raise ValueError("Invalid or duplicate corporate action: "+str(key))
+        if r["kind"]=="SPLIT_AND_BONUS":
+            components=r.get("components",{})
+            if not isinstance(components,dict) or set(components)!={"split_factor","bonus_factor"}:
+                raise ValueError("Missing combined action components")
+            values=list(components.values())
+            if any(not isinstance(v,(int,float)) or isinstance(v,bool) or not isfinite(v) or v<=1 for v in values) or abs(values[0]*values[1]-f)>1e-9:
+                raise ValueError("Combined adjustment factor mismatch")
         out[key]=r
     return out
 
