@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       recovery_pilot:
-        description: "Run at most ten authorized NSE archive downloads and recovered-data backtest in ephemeral storage"
+        description: "Run up to fifty authorized NSE archive downloads and recovered-data backtest in ephemeral storage"
         type: boolean
         default: false
 permissions:
@@ -71,7 +71,7 @@ jobs:
 
   recovery-pilot:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,7 +81,7 @@ jobs:
         env:
           MANUAL_PILOT: ${{ inputs.recovery_pilot || false }}
         run: |
-          if [ "$MANUAL_PILOT" = "true" ] || [ "$(git log -1 --format=%s)" = "Research: execute ten-request recovery and matched backtest" ]; then
+          if [ "$MANUAL_PILOT" = "true" ] || [ "$(git log -1 --format=%s)" = "Research: execute fifty-request recovery and split execution audit" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
@@ -90,19 +90,21 @@ jobs:
         if: steps.selected.outputs.enabled == 'true'
         with:
           python-version: '3.12'
-      - name: Recover up to five recent cash and options session pairs
+      - name: Recover up to twenty-five recent cash and options session pairs
         if: steps.selected.outputs.enabled == 'true'
         shell: bash
         run: |
           set -euo pipefail
           work="$(mktemp -d "$RUNNER_TEMP/nse-recovery.XXXXXXXX")"
           trap 'rm -rf "$work"' EXIT
-          python scripts/nse/positional_recovery_batch.py --base public/data --workspace "$work" --authorize-acquisition --max-batches 1 --requests-per-batch 10
+          python scripts/nse/positional_recovery_batch.py --base public/data --workspace "$work" --authorize-acquisition --max-batches 5 --requests-per-batch 10
           python scripts/nse/positional_backtest.py --root "$work/normalized" --output "$work/backtest.json" > "$work/backtest.log"
           python - "$work/backtest.json" <<'PY'
           import json,sys
           from pathlib import Path
           r=json.loads(Path(sys.argv[1]).read_text())
+          from scripts.nse.positional_recovered_validation import summarize
+          print(json.dumps(summarize(r),indent=2,allow_nan=False))
           research=r["early_accumulation_timing_research"]
           print(json.dumps(dict(
               sessions=r["sessions"],
