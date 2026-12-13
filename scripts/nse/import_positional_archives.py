@@ -91,6 +91,37 @@ def parse_futures(payload, day):
     return result
 
 
+def parse_options(payload, day):
+    result, seen = [], set()
+    for raw in csv.DictReader(io.StringIO(payload.decode("utf-8-sig"))):
+        r=normalize(raw)
+        kind=pick(r,"fininstrmtp","instrument").upper()
+        if kind not in ("STO","OPTSTK","IDO","OPTIDX"):
+            continue
+        symbol=pick(r,"tckrsymb","symbol").upper()
+        trade=date(pick(r,"bizdt","timestamp","trddt"))
+        expiry=date(pick(r,"xprydt","expirydt"))
+        side=pick(r,"opttp","opttype","optiontyp").upper()
+        strike=numeric(pick(r,"strkpric","strikepr"))
+        oi=numeric(pick(r,"opnintrst","openint"))
+        delta=numeric(pick(r,"chnginopnintrst","chginoi"),True)
+        volume=numeric(pick(r,"ttltradgvol","contracts"),True)
+        key=(symbol,expiry,strike,side)
+        if not symbol or trade!=day or expiry<day or side not in ("CE","PE") or strike<=0 or key in seen:
+            raise ValueError("Invalid/duplicate options identity: "+symbol)
+        if oi<0 or (delta is not None and oi-delta<0) or (volume is not None and volume<0):
+            raise ValueError("Invalid options OI or volume")
+        seen.add(key)
+        result.append(dict(symbol=symbol,tradeDate=trade,expiryDate=expiry,instrumentType=kind,
+            optionType=side,strike=strike,openInterest=oi,changeOpenInterest=delta,volume=volume,
+            closePrice=numeric(pick(r,"clspric","close"),True),
+            settlementPrice=numeric(pick(r,"sttlmpric","settlepr"),True),
+            lotSize=numeric(pick(r,"newbrdlotqty","marketlot"),True)))
+    if not result:
+        raise ValueError("No options observations")
+    return result
+
+
 def parse_cash(payload, day):
     rows = parse_cash_delivery_csv(payload, dt.date.fromisoformat(day))
     raw_by_symbol = {}
@@ -118,7 +149,8 @@ def parse_cash(payload, day):
 def ingest(source, root):
     report = {}
     for kind, folder, parser in (("fo","nse-fo-history",parse_futures),
-                                 ("cash","nse-cash-delivery",parse_cash)):
+                                 ("cash","nse-cash-delivery",parse_cash),
+                                 ("fo","nse-options-history",parse_options)):
         out = root / folder
         out.mkdir(parents=True, exist_ok=True)
         stats = {"imported":0,"existing":0,"rejected":[]}
@@ -145,7 +177,7 @@ def ingest(source, root):
         (out/"index.json").write_text(json.dumps(dict(count=len(dates),dates=[
             dict(marketDate=d,path=d+".json") for d in dates]),indent=2))
         stats["total_sessions"]=len(dates)
-        report[kind]=stats
+        report[folder]=stats
     return report
 
 
