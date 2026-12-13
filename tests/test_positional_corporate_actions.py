@@ -4,7 +4,7 @@ from scripts.nse.positional_corporate_actions import load_actions,reconcile,adju
 class CorporateActionTests(unittest.TestCase):
     def test_official_ledger(self):
         a=load_actions()
-        self.assertEqual(len(a),8)
+        self.assertEqual(len(a),12)
         self.assertEqual(a[("DRREDDY","2024-10-28")]["factor"],5)
         self.assertEqual(a[("HINDPETRO","2024-06-21")]["factor"],1.5)
     def test_reconcile_only_verified_identity_and_date(self):
@@ -67,3 +67,22 @@ class CorporateActionTests(unittest.TestCase):
         self.assertEqual(x["counts"]["adjusted_geometry_available"],1)
         self.assertEqual(x["counts"]["new_geometry_available"],1)
         self.assertFalse(x["production_certified"])
+
+    def test_simultaneous_split_and_bonus_factor(self):
+        a=load_actions()
+        e=a[("BAJFINANCE","2025-06-16")]
+        self.assertEqual(e["factor"],10)
+        self.assertEqual(e["components"],{"split_factor":2,"bonus_factor":5})
+        event=dict(symbol="BAJFINANCE",date="2025-06-16",previous_date="2025-06-13",previous_close=9331,close=938)
+        x,accepted=reconcile([event],a)
+        self.assertEqual(x["matched"],1)
+        self.assertAlmostEqual(x["events"][0]["adjusted_change_pct"],100*(9380/9331-1))
+        self.assertEqual(adjusted_path("BAJFINANCE",["2025-06-13","2025-06-16"],[9331,938],accepted)[0],[9331,9380])
+    def test_combined_factor_mismatch_rejected(self):
+        import json,tempfile
+        from pathlib import Path
+        e=dict(load_actions()[("BAJFINANCE","2025-06-16")],factor=5)
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"ledger.json"
+            p.write_text(json.dumps({"schema_version":1,"records":[e]}))
+            with self.assertRaises(ValueError):load_actions(p)
