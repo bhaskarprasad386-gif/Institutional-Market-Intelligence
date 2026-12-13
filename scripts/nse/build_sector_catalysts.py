@@ -41,22 +41,46 @@ def fetch(url,token=None):
     if len(data)>2_000_000: raise ValueError("Feed too large")
     return data
 
+def publication_time(raw):
+    """Explicit timezone only. IST on NSE feeds means UTC+05:30.
+    No invented publication time for missing or timezone-free dates."""
+    value=" ".join((raw or "").split())
+    if not value:raise ValueError("Missing publication time")
+    value=re.sub(r"\s+IST$"," +0530",value,flags=re.I)
+    try:
+        t=parsedate_to_datetime(value)
+    except (ValueError,TypeError):
+        t=None
+    if t is None:
+        try:t=datetime.fromisoformat(value.replace("Z","+00:00"))
+        except ValueError:
+            for fmt in ("%d-%b-%Y %H:%M:%S %z","%d-%m-%Y %H:%M:%S %z","%d/%m/%Y %H:%M:%S %z","%Y-%m-%d %H:%M:%S %z"):
+                try:
+                    t=datetime.strptime(value,fmt)
+                    break
+                except ValueError:continue
+    if t is None or t.tzinfo is None:raise ValueError("Unsupported or timezone-free publication time")
+    return t
+
 def parse_rss(raw,source,aliases,now,diagnostics=None):
     if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper(): raise ValueError("Unsupported XML declaration")
     tree=ET.fromstring(raw)
     if tree.tag!="rss": raise ValueError("Expected RSS")
     rows=[]
     items=tree.findall("./channel/item")
-    counts={"items":len(items),"invalid_time":0,"invalid_link":0,"unmapped_or_ambiguous":0}
+    counts={"items":len(items),"invalid_time":0,"invalid_link":0,"unmapped_or_ambiguous":0,"timestamp_samples":[]}
     for item in items:
         title=" ".join((item.findtext("title") or "").split())
         link=(item.findtext("link") or "").strip()
-        try: published=parsedate_to_datetime(item.findtext("pubDate") or "")
+        stamp=item.findtext("pubDate") or item.findtext("{http://purl.org/dc/elements/1.1/}date") or ""
+        try: published=publication_time(stamp)
         except (TypeError,ValueError):
             counts["invalid_time"]+=1
+            if len(counts["timestamp_samples"])<3:counts["timestamp_samples"].append({"raw":stamp[:100],"reason":"UNSUPPORTED_OR_MISSING"})
             continue
         if published.tzinfo is None or published>time(now):
             counts["invalid_time"]+=1
+            if len(counts["timestamp_samples"])<3:counts["timestamp_samples"].append({"raw":stamp[:100],"reason":"FUTURE_PUBLICATION"})
             continue
         u=urlparse(link)
         if u.scheme!="https" or not u.hostname or not (u.hostname=="nseindia.com" or u.hostname.endswith(".nseindia.com") or u.hostname=="nseindia.in" or u.hostname.endswith(".nseindia.in")):
