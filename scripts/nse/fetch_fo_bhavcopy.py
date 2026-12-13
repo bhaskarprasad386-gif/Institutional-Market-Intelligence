@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fetch official NSE F&O UDiFF EOD bhavcopy and publish latest + dated history."""
+import argparse
 import csv
 import datetime as dt
 import io
@@ -46,7 +47,7 @@ def parse_date(value):
     return ""
 
 
-def fetch_for_date(day):
+def fetch_for_date(day, options_output=None):
     stamp = day.strftime("%Y%m%d")
     filename = f"BhavCopy_NSE_FO_0_0_0_{stamp}_F_0000.csv.zip"
     url = f"{BASE}/{filename}"
@@ -121,6 +122,26 @@ def fetch_for_date(day):
             f"NSE archive {stamp} contained no valid index/stock futures rows; "
             f"diagnostics={json.dumps(diagnostics, separators=(',', ':'))}"
         )
+    if options_output is not None:
+        # Reuse the same downloaded ZIP; never issue a second NSE request.
+        # Raw stock options stay outside public/ and are not committed.
+        try:
+            if {r["tradeDate"] for r in rows}!={day.isoformat()}:
+                raise ValueError("Futures date mismatch")
+            try:
+                from .import_positional_archives import parse_options
+            except ImportError:
+                from import_positional_archives import parse_options
+            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                option_rows=parse_options(archive.read(csv_names[0]),day.isoformat(),stock_only=True)
+            result=dict(marketDate=day.isoformat(),sourceUrl=url,status="FETCHED",rows=option_rows)
+        except (ValueError,KeyError,TypeError,zipfile.BadZipFile) as exc:
+            result=dict(marketDate=day.isoformat(),sourceUrl=url,status="UNAVAILABLE",error_type=type(exc).__name__,rows=[])
+        options_output.parent.mkdir(parents=True,exist_ok=True)
+        tmp=options_output.with_suffix(".tmp")
+        tmp.write_text(json.dumps(result,separators=(",",":"),allow_nan=False),encoding="utf-8")
+        tmp.replace(options_output)
+        print("Stock option capture:",result["status"],"|",len(result["rows"]),"rows")
     return filename, rows
 
 
@@ -164,12 +185,17 @@ def publish_dataset(filename, rows):
 
 
 def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--options-output",type=Path,default=None)
+    args=parser.parse_args()
+    if args.options_output and "public" in args.options_output.resolve().parts:
+        parser.error("Raw option capture must stay outside public/")
     today = dt.datetime.now(dt.timezone.utc).date()
     errors = []
     for offset in range(0, 8):
         day = today - dt.timedelta(days=offset)
         try:
-            filename, rows = fetch_for_date(day)
+            filename, rows = fetch_for_date(day, args.options_output)
             publish_dataset(filename, rows)
             return
         except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, zipfile.BadZipFile) as exc:
