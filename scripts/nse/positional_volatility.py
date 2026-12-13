@@ -4,9 +4,9 @@ European model; constant explicitly configured rate; calendar-day tenor.
 No broker-native IV, dealer sign, order-flow or executable-price claims.
 """
 import math
-from statistics import median
+from statistics import stdev
 
-VARIANTS=("option_skew_shift","option_wall_release","option_volatility_repricing")
+VARIANTS=("option_skew_shift","option_wall_release","option_volatility_repricing","option_low_iv_compression")
 
 def cdf(x):
     return .5*(1+math.erf(x/math.sqrt(2)))
@@ -105,6 +105,25 @@ def wall_change(band,spot):
         result[label+"_prior_wall_oi_change_pct"]=100*old["changeOpenInterest"]/prior_oi if prior_oi>0 else None
     return result
 
+def realized_context(features,cash,history):
+    """Trailing 20 log returns, annualized. IV-RV gap is descriptive, not
+    a forward realized volatility premium. Reject discontinuities."""
+    if len(history)!=20:
+        return
+    for symbol,x in features.items():
+        if "volatility_model" not in x:
+            continue
+        p=[d.get(symbol,{}).get("close") for d in history]+[cash.get(symbol,{}).get("close")]
+        if any(not isinstance(v,(int,float)) or not math.isfinite(v) or v<=0 for v in p):
+            continue
+        returns=[math.log(b/a) for a,b in zip(p,p[1:])]
+        if any(abs(b/a-1)>=.25 for a,b in zip(p,p[1:])):
+            continue
+        rv=100*stdev(returns)*math.sqrt(252)
+        x["realized_vol_20_pct"]=rv
+        x["iv_minus_trailing_rv_vol_points"]=x["volatility_model"]["atm_iv_pct"]-rv
+
+
 def candidates(current,prior,futures,cash,previous_cash):
     for s,x in current.items():
         p=previous_cash.get(s,{}).get("close")
@@ -125,3 +144,5 @@ def candidates(current,prior,futures,cash,previous_cash):
                 yield s,VARIANTS[0]
             if a["atm_iv_pct"]-b["atm_iv_pct"]>=2 and x["pcr_change"]>0:
                 yield s,VARIANTS[2]
+        if a and x.get("iv_minus_trailing_rv_vol_points") is not None and x["iv_minus_trailing_rv_vol_points"]<=-3 and x["pcr_change"]>0:
+            yield s,VARIANTS[3]
