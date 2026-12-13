@@ -4,6 +4,7 @@ Data attribution: The GDELT Project, https://www.gdeltproject.org/.
 """
 import json
 import re
+import time as clock
 from datetime import datetime,timezone,timedelta
 from urllib.parse import urlencode,urlparse
 try:
@@ -13,7 +14,11 @@ except ImportError:
 
 BROKERS=("Jefferies","Morgan Stanley","Goldman Sachs","JPMorgan","JP Morgan","UBS","Citi","CLSA","Macquarie","Nomura","HSBC")
 QUERY='('+' OR '.join('"'+b+'"' for b in BROKERS)+') (India OR Indian) sourcelang:english'
-URL="https://api.gdeltproject.org/api/v2/doc/doc?"+urlencode(dict(query=QUERY,mode="artlist",format="json",maxrecords=250,timespan="3d",sort="datedesc"))
+def query_url(query):
+    return "https://api.gdeltproject.org/api/v2/doc/doc?"+urlencode(dict(query=query,mode="artlist",format="json",maxrecords=100,timespan="3d",sort="datedesc"))
+
+URL=query_url(QUERY)
+FALLBACK_URL=query_url('"Jefferies" India')
 
 def parse(payload,aliases,now):
     cutoff=time(now)
@@ -38,9 +43,14 @@ def parse(payload,aliases,now):
                        observed_at=now,brokers=brokers,symbols=symbols,kind="PUBLIC_BROKER_MENTION")
     return sorted(rows.values(),key=lambda r:r["seen_at"],reverse=True)[:100]
 
-def collect(fetcher,aliases,now):
-    try:
-        rows=parse(json.loads(fetcher(URL)),aliases,now)
-        return dict(status="FETCHED",matched=len(rows),records=rows,attribution="The GDELT Project",attribution_url="https://www.gdeltproject.org/",limitations="News links only. Coverage is incomplete; seen time is not publication time. No verified ratings, EPS or guidance inferred.")
-    except Exception as exc:
-        return dict(status="UNAVAILABLE",matched=0,records=[],error_type=type(exc).__name__,attribution="The GDELT Project",attribution_url="https://www.gdeltproject.org/")
+def collect(fetcher,aliases,now,pause=clock.sleep):
+    errors=[]
+    for mode,url in (("MULTI_BROKER",URL),("JEFFERIES_FALLBACK",FALLBACK_URL)):
+        if errors:
+            pause(6) # Respect provider pacing; bounded single fallback.
+        try:
+            rows=parse(json.loads(fetcher(url)),aliases,now)
+            return dict(status="FETCHED" if mode=="MULTI_BROKER" else "PARTIAL_FALLBACK",matched=len(rows),records=rows,query_mode=mode,attempt_errors=errors,attribution="The GDELT Project",attribution_url="https://www.gdeltproject.org/",limitations="News links only. Coverage is incomplete; seen time is not publication time. No verified ratings, EPS or guidance inferred.")
+        except Exception as exc:
+            errors.append(dict(mode=mode,error_type=type(exc).__name__,http_status=getattr(exc,"code",None)))
+    return dict(status="UNAVAILABLE",matched=0,records=[],attempt_errors=errors,attribution="The GDELT Project",attribution_url="https://www.gdeltproject.org/")
