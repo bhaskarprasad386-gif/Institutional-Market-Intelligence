@@ -55,6 +55,8 @@ def build(sector,technical,fundamental,asof,cost=.3):
             if z.get("status")!="MULTI_LAYER_RESEARCH_WATCH":reasons.append("FUNDAMENTAL_UNCONFIRMED")
             if a.get("status")=="OPTIONS_CONFLICT" or z.get("status")=="FUNDAMENTAL_CONFLICT":
                 reasons.append("CONFLICT")
+            quality=sector.get("breakout_quality",{}).get(name,{}).get(s,{}).get("status","MISSING")
+            if quality!="PASS":reasons.append("BREAKOUT_QUALITY_"+quality)
             g=b.get("geometry") or {}
             if g.get("source")!="OHLC_PIVOTS":
                 reasons.append("OHLC_GEOMETRY_REQUIRED")
@@ -70,10 +72,10 @@ def build(sector,technical,fundamental,asof,cost=.3):
             counts[status]+=1
             rows.append(dict(symbol=s,base_rank=b.get("rank"),status=status,reasons=reasons,
                 sector_persistence=persistence or "MISSING",technical_status=a.get("status","MISSING"),fundamental_status=z.get("status","MISSING"),
-                ownership_status="NOT_INTEGRATED",breakout_quality_status="NOT_INTEGRATED",
+                ownership_status="PRIVATE_OVERLAY_REQUIRED",breakout_quality_status=quality,
                 production_eligible=False))
         rows.sort(key=lambda r:(r["status"]!="MASTER_RESEARCH_WATCH",r["base_rank"] if type(r["base_rank"])==int else 10**9,r["symbol"]))
         result[name]=rows
     return dict(status="RESEARCH_ONLY" if matched else "UNMATCHED_EOD_BUNDLE",market_date=day,membership_key=key,asof=asof,
         counts=dict(counts),sectors=result,production_certified=False,
-        limitations="Strict current EOD technical, earnings and OHLC geometry overlay only. Ownership and historical breakout-quality layers not yet integrated here; no trade eligibility, inferred fund flows, validated forecast or historical combined returns.")
+        limitations="Strict current EOD technical, earnings, accumulation quality and OHLC geometry overlay. Private ownership overlay required separately; no trade eligibility, inferred fund flows, validated forecast or historical combined returns.")
