@@ -10,7 +10,7 @@ type Sector = {
 };
 type Snapshot = {
   status: string; market_date?: string; membership_mode?: string;
-  membership_timestamp?: string; membership_key?: string; mapped_fo_stocks?: number; eligible_market_stocks?: number;
+  membership_timestamp?: string; membership_key?: string; mapped_fo_stocks?: number; universe_fo_stocks?:number; unmapped_fo_stocks?:string[]; eligible_market_stocks?: number;
   sectors: Record<string, Sector>; limitations?: string;
 };
 const signed = (x: number | null | undefined) => x == null || !Number.isFinite(x) ? "—" : (x > 0 ? "+" : "") + x.toFixed(2);
@@ -32,7 +32,7 @@ type PublicBrokerNews = {status:string;matched:number;attribution:string;attribu
 type SectorDerivatives = {status:string;members:number;pcr_covered:number;iv_covered:number;median_oi_pcr:number|null;median_pcr_change:number|null;median_volume_pcr:number|null;median_atm_iv_pct:number|null;median_skew_vol_points:number|null;median_term_slope_vol_points:number|null;call_wall_release_breadth:number|null};
 type DerivativesSnapshot = {status:string;market_date:string;membership_mode?:string;membership_timestamp?:string;membership_key?:string;eligible_stock_options:number;sectors:Record<string,SectorDerivatives>};
 type Confluence = {market_date:string;sectors:Record<string,{status:string;options:string;fundamental:string;revision_covered_stocks:number;cohort_members:number}>};
-type CatalystSnapshot = {confluence?:Confluence;public_broker_news?:PublicBrokerNews;fundamental_leaders?:{sectors:Record<string,LeadingSector>;rejected:number;conflicting_disclosures:number};revision_momentum?:Record<string,RevisionMomentum>;asof:string;sectors:Record<string,CatalystSector>;sources:Record<string,{status:string;matched?:number;received?:number}>;discovery_count:number;discovery:{symbol:string;source:string;source_url:string;published_at:string}[]};
+type CatalystSnapshot = {membership_scope?:string;confluence?:Confluence;public_broker_news?:PublicBrokerNews;fundamental_leaders?:{sectors:Record<string,LeadingSector>;rejected:number;conflicting_disclosures:number};revision_momentum?:Record<string,RevisionMomentum>;asof:string;sectors:Record<string,CatalystSector>;sources:Record<string,{status:string;matched?:number;received?:number}>;discovery_count:number;discovery:{symbol:string;source:string;source_url:string;published_at:string}[]};
 const phases = ["LEADING", "EMERGING", "WEAKENING", "LAGGING", "NEUTRAL"];
 const colors: Record<string,string> = { LEADING: "#16a34a", EMERGING: "#0891b2", WEAKENING: "#d97706", LAGGING: "#dc2626", NEUTRAL: "#64748b" };
 
@@ -83,7 +83,7 @@ export default function SectorRotation() {
     <div className="notice" role="status">{status} · Market date: {data?.market_date ?? "—"}</div>
     {data && <p className="muted">{data.membership_mode === "CURRENT_NIFTY50_STOCK_SUBSET_PREVIEW" ?
       "PARTIAL PREVIEW: current NIFTY 50 stock membership only. Not the complete F&O sector universe or historical certification." :
-      data.membership_mode ?? "Membership unavailable"} · Membership: {data.membership_timestamp ?? "—"} · Mapped stocks: {data.mapped_fo_stocks ?? "—"} · Broad benchmark: {data.eligible_market_stocks ?? "—"} stocks.</p>}
+      data.membership_mode==="CURRENT_FO_CLASSIFICATION_PREVIEW"?"Current F&O classification preview (not historical membership)":data.membership_mode ?? "Membership unavailable"} · Membership: {data.membership_timestamp ?? "—"} · Mapped stocks: {data.mapped_fo_stocks ?? "—"}/{data.universe_fo_stocks ?? "—"} · Broad benchmark: {data.eligible_market_stocks ?? "—"} stocks.</p>}
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(125px,1fr))",gap:10,margin:"12px 0"}}>
       {phases.map(p => <button type="button" key={p} onClick={() => setPhase(phase===p?"ALL":p)} aria-pressed={phase===p} style={{padding:12,border:`1px solid ${colors[p]}`,borderRadius:8,background:"transparent",color:"inherit",textAlign:"left"}}>
         <span style={{color:colors[p],fontWeight:700}}>{p}</span><br/><strong style={{fontSize:24}}>{data ? all.filter(([,x])=>x.phase===p).length : "—"}</strong>
@@ -105,7 +105,7 @@ export default function SectorRotation() {
     </tbody></table></div>}
     <p className="muted">Equal-stock median, unsigned PCR and model-estimated IV. No dealer-flow or direction inference.</p>
     <h3>Foreign Broker & Earnings Catalyst Watch</h3>
-    <p className="muted">{catalystStatus} · Collected: {catalysts?.asof ?? "—"} · Current NIFTY50 stock subset. May contain disclosures after the EOD price snapshot; not included in historical rankings.</p>
+    <p className="muted">{catalystStatus} · Collected: {catalysts?.asof ?? "—"} · {catalysts?.membership_scope??"Membership unavailable"}. May contain disclosures after the EOD price snapshot; not included in historical rankings.</p>
     {catalysts && <><div style={{display:"flex",gap:12,flexWrap:"wrap"}}>{Object.entries(catalysts.sources).map(([k,v])=><span key={k}><strong>{k}</strong>: {v.status}{v.matched!==undefined ? " ("+v.matched+" matched)" : ""}</span>)}</div>
       {Object.entries(catalysts.sectors).map(([name,x])=><details key={name}><summary>{name}: {x.status.replace(/_/g," ")}</summary><div style={{overflowX:"auto"}}><table><thead><tr><th>Stock</th><th>Source / published</th><th>Metric / period</th><th>Previous → revised</th></tr></thead><tbody>{x.recent_events.map((e,i)=><tr key={i}><td>{e.symbol}</td><td><a href={e.source_url} target="_blank" rel="noreferrer">{e.source}</a><br/>{e.published_at}</td><td>{e.kind} · {e.metric} · {e.period}</td><td>{e.old} → {e.new} {e.unit}</td></tr>)}</tbody></table></div></details>)}
       <details><summary>Official filing discovery ({catalysts.discovery_count}) — not verified revisions</summary>{catalysts.discovery.map((e,i)=><p key={i}>{e.symbol} · {e.published_at} · <a href={e.source_url} target="_blank" rel="noreferrer">{e.source}</a></p>)}</details></>}
