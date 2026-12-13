@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/nse/positional_*.py'
       - 'scripts/nse/build_positional_sector.py'
+      - 'scripts/nse/build_fo_sector_membership.py'
       - 'scripts/nse/build_sector_catalysts.py'
       - 'scripts/nse/build_sector_derivatives.py'
       - 'scripts/nse/fetch_fo_bhavcopy.py'
@@ -29,6 +30,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_positional_*.py" -v
       - name: Backtest complete archived sessions
         run: python scripts/nse/positional_backtest.py --output positional-backtest-report.json
+      - name: Probe current F&O stock industry coverage
+        run: python scripts/nse/build_fo_sector_membership.py
       - name: Build compact sector rotation research snapshot
         run: python scripts/nse/build_positional_sector.py --output sector-rotation-latest.json
       - name: Check public catalyst source availability (no broker credentials)
@@ -40,4 +43,5 @@ jobs:
             positional-backtest-report.json
             sector-rotation-latest.json
             sector-catalysts-latest.json
+            public/data/fo-sector-membership-latest.json
           if-no-files-found: error
