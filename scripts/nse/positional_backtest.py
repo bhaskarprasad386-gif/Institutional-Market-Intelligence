@@ -16,6 +16,7 @@ try:
     from .positional_common_oi import audit as common_oi_audit
     from .positional_rollover_intelligence import run as rollover_research
     from .positional_early_accumulation import run as early_accumulation_research
+    from .positional_master_validation import build as master_validation
     from .positional_sector_rollover import profiles as rollover_profiles,aggregate as aggregate_rollover,summarize as summarize_rollover
     from .positional_rollover_confluence import overlay as rollover_overlay
     from .positional_adjusted_comparison import compare as compare_adjusted
@@ -39,6 +40,7 @@ except ImportError:
     from positional_common_oi import audit as common_oi_audit
     from positional_rollover_intelligence import run as rollover_research
     from positional_early_accumulation import run as early_accumulation_research
+    from positional_master_validation import build as master_validation
     from positional_sector_rollover import profiles as rollover_profiles,aggregate as aggregate_rollover,summarize as summarize_rollover
     from positional_rollover_confluence import overlay as rollover_overlay
     from positional_adjusted_comparison import compare as compare_adjusted
@@ -488,6 +490,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
     report["exit_policy_research"]={v:summarize_exits(rows) for v,rows in pooled.items()}
     report["exposure_diagnostics"]={v:exposure_diagnostic(rows) for v,rows in pooled.items()}
     report["exit_policy_limitations"]="Signal-close decisions execute at next observed close; not actual fills. Exposure diagnostic is not a portfolio backtest; complete paths only."
+    report["master_confluence_validation"]=master_validation(report)
     return report
 
 
