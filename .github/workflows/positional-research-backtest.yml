@@ -13,6 +13,8 @@ on:
       - 'scripts/nse/build_sector_derivatives.py'
       - 'scripts/nse/fetch_fo_bhavcopy.py'
       - 'src/modules/flows/SectorRotation.tsx'
+      - 'src/modules/flows/MasterIntelligence.tsx'
+      - 'src/app/App.tsx'
       - 'scripts/nse/import_positional_archives.py'
       - 'scripts/nse/fetch_cash_delivery.py'
       - 'tests/test_positional_*.py'
@@ -56,12 +58,15 @@ jobs:
           cp public/data/sector-catalysts-latest.json sector-catalysts-latest.json
       - name: Validate archived EOD research bundle before publication (read-only)
         run: python scripts/nse/positional_eod_readiness.py
+      - name: Generate consolidated system research acceptance
+        run: python scripts/nse/positional_system_acceptance.py --backtest positional-backtest-report.json --recovery historical-recovery-plan.json --readiness public/data/sector-eod-readiness.json --catalysts sector-catalysts-latest.json --output system-acceptance.json
       - uses: actions/upload-artifact@v4
         with:
           name: positional-research-report
           path: |
             positional-backtest-report.json
             historical-recovery-plan.json
+            system-acceptance.json
             sector-rotation-latest.json
             sector-catalysts-latest.json
             public/data/fo-sector-membership-latest.json
