@@ -1,0 +1,33 @@
+name: Private Research Baseline Handoff
+on:
+  push:
+    branches: [research/positional-backtest-pro]
+    paths: ['.github/workflows/positional-baseline-handoff.yml']
+permissions:
+  contents: read
+jobs:
+  june-2024:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            public/data/nse-cash-delivery
+      - name: Package existing June cash baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/baseline"
+          cp public/data/nse-cash-delivery/2024-06-??.json "$RUNNER_TEMP/baseline/"
+          cd "$RUNNER_TEMP/baseline"
+          sha256sum *.json > SHA256SUMS
+          printf '%s\n' "$GITHUB_SHA" > SOURCE_COMMIT
+          ls *.json | wc -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: positional-cash-baseline-2024-06
+          path: ${{ runner.temp }}/baseline/
+          retention-days: 1
+          if-no-files-found: error
