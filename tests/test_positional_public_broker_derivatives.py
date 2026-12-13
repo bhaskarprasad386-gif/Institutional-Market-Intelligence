@@ -46,8 +46,7 @@ class PublicBrokerAndSectorDerivativesTests(unittest.TestCase):
         self.assertEqual(a["sectors"],{})
     def test_capture_uses_same_archive_and_stock_only(self):
         header="FinInstrmTp,TckrSymb,BizDt,XpryDt,SttlmPric,UndrlygPric,OpnIntrst,ChngInOpnIntrst,TtlTradgVol,StrkPric,OptnTp,ClsPric,NewBrdLotQty\n"
-        # OptTp is the UDiFF option type field used by the parser.
-        header=header.replace("OptnTp","OptTp")
+        # Exercise actual UDiFF OptnTp field, not a synthetic alias.
         data=header+"STF,A,2026-12-11,2026-12-29,101,100,1000,10,100,,,101,10\n"+"STO,A,2026-12-11,2026-12-29,3,100,100,10,20,100,CE,3,10\n"+"IDO,NIFTY,2026-12-11,2026-12-29,3,100,100,10,20,100,CE,3,10\n"
         buf=io.BytesIO()
         with zipfile.ZipFile(buf,"w") as z:z.writestr("sample.csv",data)
