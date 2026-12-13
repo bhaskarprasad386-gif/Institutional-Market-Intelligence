@@ -8,7 +8,7 @@ import re
 from datetime import datetime,timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.request import Request,urlopen
+from urllib.request import Request,build_opener,HTTPRedirectHandler
 from urllib.parse import urlparse
 from xml.etree import ElementTree as ET
 try:
@@ -20,11 +20,15 @@ FEEDS={
  "NSE_ANNOUNCEMENTS":"https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml",
  "NSE_FINANCIALS":"https://nsearchives.nseindia.com/content/RSS/Integrated_Filing_Financials.xml"
 }
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError("Feed redirect not allowed")
+
 def fetch(url,token=None):
     if urlparse(url).scheme!="https": raise ValueError("HTTPS required")
     headers={"User-Agent":"InstitutionalMarketResearch/1.0","Accept":"application/json, application/rss+xml, application/xml"}
     if token: headers["Authorization"]="Bearer "+token
-    with urlopen(Request(url,headers=headers),timeout=15) as response:
+    with build_opener(NoRedirect()).open(Request(url,headers=headers),timeout=15) as response:
         data=response.read(2_000_001)
     if len(data)>2_000_000: raise ValueError("Feed too large")
     return data
