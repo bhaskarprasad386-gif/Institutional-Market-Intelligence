@@ -39,7 +39,8 @@ def build(root,raw,sector):
     features=snapshot(raw["rows"],d,cash,futures)
     result=aggregate(sector["sectors"],features)
     cohort={s for x in sector["sectors"].values() for s in x["symbols"]}
-    stocks={s:dict(expiry=x["expiry"],pcr_change=x["pcr_change"],oi_pcr=x["oi_pcr"],
+    stocks={s:dict(expiry=x["expiry"],paired_strikes=x["paired_strikes"],lot_comparable=x["lot_comparable"],
+                   iv_model=x.get("volatility_model",{}).get("model"),pcr_change=x["pcr_change"],oi_pcr=x["oi_pcr"],
                    put_oi_change_pct=x["put_oi_change_pct"],call_oi_change_pct=x["call_oi_change_pct"],
                    atm_iv_pct=x.get("volatility_model",{}).get("atm_iv_pct"),
                    wing_skew_vol_points=x.get("volatility_model",{}).get("wing_skew_vol_points"),
