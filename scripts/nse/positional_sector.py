@@ -109,8 +109,12 @@ def snapshot(membership,cash_history,fo_history,min_members=5,min_market=30):
         a,b=x["delivery_participation"],x["oi_participation"]
         x["confirmation"]="INSUFFICIENT_DATA" if a is None or b is None else "SUPPORTED" if a>=.4 and b>=.4 else "UNCONFIRMED"
         result[sector]=x
-    for rank,(sector,x) in enumerate(sorted(result.items(),key=lambda t:(-t[1]["relative"][5],t[0])),1):
-        x["relative5_rank"]=rank
+    for h in HORIZONS:
+        for rank,(sector,x) in enumerate(sorted(result.items(),key=lambda t:(-t[1]["relative"][h],t[0])),1):
+            x[f"relative{h}_rank"]=rank
+    for rank,(sector,x) in enumerate(sorted(result.items(),key=lambda t:(-t[1]["previous_relative5"],t[0])),1):
+        x["previous5_rank_same_cohort"]=rank
+        x["rank_improvement"]=rank-x["relative5_rank"]
     for rank,(sector,x) in enumerate(sorted(result.items(),key=lambda t:(-t[1]["acceleration"],t[0])),1):
         x["acceleration_rank"]=rank
     return result,features
@@ -134,7 +138,7 @@ def stock_candidates(sectors,features):
             yield s,VARIANTS[0] if x["phase"]=="EMERGING" else VARIANTS[1]
 
 
-def forward_outcome(sector,features,entry_cash,end_cash):
+def forward_outcome(sector,features,entry_cash,end_cash,path=None):
     """Fixed signal cohort, next-session close entry; no index instrument.
     Missing exits are reported; require 80% of sector and benchmark coverage.
     """
@@ -144,6 +148,10 @@ def forward_outcome(sector,features,entry_cash,end_cash):
             a=entry_cash.get(s,{}).get("close")
             b=end_cash.get(s,{}).get("close")
             if valid(a) and valid(b):
+                if path is not None:
+                    prices=[d.get(s,{}).get("close") for d in path]
+                    if any(not valid(p) for p in prices) or any(abs(ret(y,x))>=25 for x,y in zip(prices,prices[1:])):
+                        continue
                 out.append(ret(b,a))
         return out
     members=sector["symbols"]
