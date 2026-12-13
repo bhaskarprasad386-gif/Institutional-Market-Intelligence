@@ -9,6 +9,7 @@ import json
 import shutil
 import tempfile
 import time
+import zipfile
 import urllib.request
 from urllib.error import HTTPError
 from datetime import date
@@ -65,7 +66,14 @@ def seed(base,target):
             if path.is_symlink():raise ValueError("Symlink seed unsupported")
             output=dest/path.name
             if not output.exists():
-                shutil.copyfile(path,output)
+                with tempfile.NamedTemporaryFile(dir=dest,delete=False) as h:
+                    temp=Path(h.name)
+                try:
+                    shutil.copyfile(path,temp)
+                    import os
+                    try:os.link(temp,output)
+                    except FileExistsError:pass
+                finally:temp.unlink(missing_ok=True)
 
 def recover(plan,source,authorized=False,max_requests=4,fetcher=fetch,pause=time.sleep):
     private_root(source)
@@ -87,7 +95,7 @@ def recover(plan,source,authorized=False,max_requests=4,fetcher=fetch,pause=time
             try:
                 digest,n=verify(target,day,kind)
                 results.append(dict(date=day,kind=kind,status="VALID_EXISTING",sha256=digest,rows=n))
-            except (ValueError,OSError,KeyError,RuntimeError) as e:
+            except (ValueError,OSError,KeyError,RuntimeError,zipfile.BadZipFile) as e:
                 results.append(dict(date=day,kind=kind,status="EXISTING_INVALID",error=type(e).__name__))
             continue
         if requests>=max_requests:break
