@@ -11,8 +11,10 @@ from pathlib import Path
 from statistics import median, mean
 try:
     from .positional_execution import simulate, bar_valid
+    from .positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
 except ImportError:
     from positional_execution import simulate, bar_valid
+    from positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
 
 ROOT = Path("public/data")
 HORIZONS = (1, 3, 10, 15)
@@ -209,15 +211,20 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             "Signal observations not a capital-constrained portfolio. Thresholds are research hypotheses; no probability calibration.",
             "Missing forward paths are counted as censored, not wins. Fixed 16-session non-overlap per symbol and variant."],
         "splits":{}}
+    all_variants = VARIANTS + REGIME_VARIANTS
+    report["regime_research"] = "Exploratory ablations of early positioning, using point-in-time futures-stock breadth (not NSE index). Previously inspected holdout is not fresh independent validation for these variants."
     for label,(start,end) in zip(("development","validation","holdout"), splits):
-        trades={v:[] for v in VARIANTS}
+        trades={v:[] for v in all_variants}
         censored=defaultdict(int)
         overlap=defaultdict(int)
-        execution={v:[] for v in VARIANTS}
-        execution_status={v:defaultdict(int) for v in VARIANTS}
+        execution={v:[] for v in all_variants}
+        execution_status={v:defaultdict(int) for v in all_variants}
         blocked={}
         for i in range(max(20,start),end-16):
-            for symbol,variant in candidates(futures[i],futures[i-1],cash[i],cash[i-20:i]):
+            base = list(candidates(futures[i],futures[i-1],cash[i],cash[i-20:i]))
+            early = {symbol for symbol, variant in base if variant == VARIANTS[1]}
+            extra = list(research_candidates(futures[i],cash[i],futures[i-2:i],cash[i-20:i],early))
+            for symbol,variant in base + extra:
                 key=(symbol,variant)
                 if blocked.get(key,-1)>=i:
                     overlap[variant]+=1
@@ -237,13 +244,13 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                     entry_date=days[i+1],last_date=days[i+16],**result))
         report["splits"][label]={"from":days[start],"to":days[end-1],
             "variants":{v:dict(**summarize(trades[v]),censored=censored[v],
-                overlapping_skipped=overlap[v]) for v in VARIANTS},
+                overlapping_skipped=overlap[v]) for v in all_variants},
             "ohlc_execution":{v:dict(status_counts=dict(execution_status[v]),
                 completed=len(execution[v]),
                 mean_net=mean(x["net_return"] for x in execution[v]) if execution[v] else None,
                 win_pct=100*mean(x["net_return"]>0 for x in execution[v]) if execution[v] else None,
                 mean_known_mae=mean(x["known_mae_lower_bound"] for x in execution[v]) if execution[v] else None,
-                ambiguous_bars=sum(x["ambiguous_bar"] for x in execution[v])) for v in VARIANTS}}
+                ambiguous_bars=sum(x["ambiguous_bar"] for x in execution[v])) for v in all_variants}}
     return report
 
 
