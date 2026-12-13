@@ -13,9 +13,11 @@ from urllib.parse import urlparse
 from xml.etree import ElementTree as ET
 try:
     from .positional_catalysts import summarize,time
+    from .positional_public_broker import collect as collect_public_broker
     from .positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
 except ImportError:
     from positional_catalysts import summarize,time
+    from positional_public_broker import collect as collect_public_broker
     from positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
 
 FEEDS={
@@ -67,6 +69,9 @@ def build(root,now,fetcher=fetch):
             statuses[source]={"status":"FETCHED","matched":len(rows)}
         except Exception as exc:
             statuses[source]={"status":"UNAVAILABLE","error_type":type(exc).__name__}
+    # Free discovery runs regardless of optional private facts configuration.
+    public=collect_public_broker(fetcher,aliases,now)
+    statuses["FREE_PUBLIC_BROKER_NEWS"]={"status":public["status"],"matched":public["matched"]}
     records=[]
     url=os.environ.get("CATALYST_FACTS_URL")
     token=os.environ.get("CATALYST_FACTS_TOKEN")
@@ -84,6 +89,7 @@ def build(root,now,fetcher=fetch):
     result=summarize(revisions,membership,now)
     result['fundamental_leaders']=summarize_leading(leading,membership,now)
     result['revision_momentum']=revision_momentum(revisions,membership,now)
+    result['public_broker_news']=public
     result.update(sources=statuses,membership_scope="CURRENT_NIFTY50_STOCK_SUBSET",discovery_count=len(discovery),
         discovery=sorted(discovery,key=lambda r:time(r["published_at"]),reverse=True)[:50])
     return result
