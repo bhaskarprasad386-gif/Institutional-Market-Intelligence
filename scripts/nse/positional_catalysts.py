@@ -26,6 +26,11 @@ def direction(r):
         return RATINGS[b]-RATINGS[a]
     if not number(a) or not number(b): raise ValueError("Numeric comparison required")
     if kind=="TARGET_REVISION" and min(a,b)<=0: raise ValueError("Invalid target")
+    if kind in ("GUIDANCE_REVISION","EARNINGS_SURPRISE"):
+        polarity=r.get("favorable_direction")
+        if polarity not in ("HIGHER","LOWER"):
+            raise ValueError("Explicit metric polarity required")
+        return b-a if polarity=="HIGHER" else a-b
     return b-a
 def validate(r):
     if r.get("kind") not in KINDS: raise ValueError("Unknown event type")
