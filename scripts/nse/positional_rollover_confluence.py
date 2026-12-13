@@ -75,7 +75,7 @@ def overlay(ranked,sector_rollover,current,previous,days,futures,events):
             if persistence["status"] not in ("NO_RECENT_EXPIRY_TRANSITION","RETAINED_OI_PERSISTENT","RETAINED_OI_WEAKENED"):
                 reasons.append("POST_EXPIRY_OI_UNCONFIRMED")
             items.append(dict(symbol=s,base_rank=r["rank"],status="ROLLOVER_CONFLUENCE_WATCH" if not reasons else "WATCH_ONLY",
-                reasons=reasons,roll_percentile=p["roll_percentile"] if p else None,
+                reasons=reasons,expiry=p.get("expiry") if p else None,roll_percentile=p["roll_percentile"] if p else None,
                 cost_percentile=p["cost_percentile"] if p else None,
                 roll_percentile_change=p["roll_percentile"]-q["roll_percentile"] if p and q else None,
                 positioning_state=p["state"] if p else None,post_expiry=persistence))
