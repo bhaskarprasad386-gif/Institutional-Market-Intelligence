@@ -45,3 +45,76 @@ class EarlyAccumulationTests(unittest.TestCase):
         for split in r["splits"].values():
             self.assertEqual(split["counts"]["cash_setup"],split["counts"]["oi_unconfirmed"])
             self.assertTrue(all(x["n"]==0 for x in split["variants"].values()))
+
+
+from scripts.nse.positional_early_accumulation import (
+    breakout_guard, persistent_rollover, next_close_guard, GUARDED_ARMS
+)
+
+def guarded_fixture():
+    cash=rows(100.5)
+    cash[-1]["volume"]=1500
+    cash[-1]["delivery"]=1000
+    keys=["A","B"]
+    fo=[{"contract_oi":{k:{"oi":100+i} for k in keys}} for i in range(6)]
+    return cash,setup(cash),{"common_expiries":keys},fo
+
+def roll_profile(**updates):
+    return dict({"expiry":"2026-01-27","bucket":"6_12","roll_percentile":85,
+                 "cost_percentile":80,"cost":.4},**updates)
+
+class BreakoutGuardTests(unittest.TestCase):
+    def test_signal_guard_fresh_participation(self):
+        cash,g,f,fo=guarded_fixture()
+        self.assertEqual(breakout_guard(cash,g,f,fo),"PASS")
+        cash[-1]["volume"]=1000
+        cash[-1]["delivery"]=700
+        self.assertEqual(breakout_guard(cash,g,f,fo),"NO_TRIGGER_TURNOVER_EXPANSION")
+
+    def test_weak_breakout_and_oi_fade(self):
+        cash,g,f,fo=guarded_fixture()
+        cash[-1]["close"]=100.1
+        self.assertEqual(breakout_guard(cash,g,f,fo),"WEAK_OR_EXTENDED_BREAKOUT")
+        cash[-1]["close"]=100.5
+        fo[-1]["contract_oi"]["A"]["oi"]=100
+        self.assertEqual(breakout_guard(cash,g,f,fo),"TRIGGER_OI_NOT_EXPANDING")
+        del fo[-1]["contract_oi"]["B"]
+        self.assertEqual(breakout_guard(cash,g,f,fo),"MISSING_COMMON_OI")
+
+    def test_persistence_requires_three_matching_profiles(self):
+        p=roll_profile()
+        self.assertEqual(persistent_rollover([p,p,p]),"PASS")
+        self.assertEqual(persistent_rollover([p,None,p]),"MISSING_ROLLOVER_HISTORY")
+        self.assertEqual(persistent_rollover([p,p,roll_profile(expiry="2026-02-24")]),"ROLLOVER_REGIME_CHANGED")
+        self.assertEqual(persistent_rollover([p,p,roll_profile(bucket="0_5")]),"ROLLOVER_REGIME_CHANGED")
+        self.assertEqual(persistent_rollover([p,roll_profile(cost_percentile=60),p]),"WEAK_OR_INVALID_ROLLOVER")
+
+    def test_next_close_guard_never_accepts_lost_pivot_or_chase(self):
+        g={"pivot":100}
+        self.assertEqual(next_close_guard(g,100.5,False),"PASS")
+        self.assertEqual(next_close_guard(g,99.9,False),"BREAKOUT_LOST")
+        self.assertEqual(next_close_guard(g,103,False),"ENTRY_OVEREXTENDED")
+        self.assertEqual(next_close_guard(g,100.5,True),"ACTION_BOUNDARY")
+        self.assertEqual(next_close_guard(g,None,False),"MISSING_ENTRY")
+
+    @patch("scripts.nse.positional_early_accumulation.breakout_guard",return_value="PASS")
+    @patch("scripts.nse.positional_early_accumulation.profiles")
+    @patch("scripts.nse.positional_early_accumulation.common_contract_features")
+    @patch("scripts.nse.positional_early_accumulation.setup",return_value={"state":"TRIGGER","pivot":100})
+    def test_guarded_arms_are_independent_and_hold_veto_does_not_remove_baseline(self,g,f,p,b):
+        days=[(date(2025,1,1)+timedelta(days=i)).isoformat() for i in range(150)]
+        f.return_value=({"oi_change5_pct":3,"oi_positive_days":4},"OK")
+        p.return_value={d:{"S":roll_profile()} for d in days}
+        cash=[{"S":{"close":99}} for _ in days]
+        future=[{"S":{}} for _ in days]
+        result=run(days,cash,future,{},[])
+        dev=result["splits"]["development"]
+        self.assertGreater(dev["variants"][ARMS[1]]["n"],0)
+        self.assertGreater(dev["guarded_variants"][GUARDED_ARMS[0]]["n"],0)
+        self.assertGreater(dev["guarded_variants"][GUARDED_ARMS[1]]["n"],0)
+        self.assertEqual(dev["guarded_variants"][GUARDED_ARMS[2]]["n"],0)
+        self.assertEqual(dev["guarded_variants"][GUARDED_ARMS[3]]["n"],0)
+        self.assertGreater(dev["counts"]["next_close_guard_BREAKOUT_LOST"],0)
+        for row in cash:row["S"]["close"]=101
+        dev=run(days,cash,future,{},[])["splits"]["development"]
+        self.assertGreater(dev["guarded_variants"][GUARDED_ARMS[3]]["n"],0)
