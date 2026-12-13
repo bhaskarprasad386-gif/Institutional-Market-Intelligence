@@ -13,8 +13,10 @@ from urllib.parse import urlparse
 from xml.etree import ElementTree as ET
 try:
     from .positional_catalysts import summarize,time
+    from .positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
 except ImportError:
     from positional_catalysts import summarize,time
+    from positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
 
 FEEDS={
  "NSE_ANNOUNCEMENTS":"https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml",
@@ -77,7 +79,11 @@ def build(root,now,fetcher=fetch):
         except Exception as exc:
             statuses["AUTHORIZED_FACTS"]={"status":"UNAVAILABLE","error_type":type(exc).__name__}
     else: statuses["AUTHORIZED_FACTS"]={"status":"NOT_CONFIGURED"}
-    result=summarize(records,membership,now)
+    revisions=[r for r in records if isinstance(r,dict) and r.get('kind') not in TYPES]
+    leading=[r for r in records if isinstance(r,dict) and r.get('kind') in TYPES]
+    result=summarize(revisions,membership,now)
+    result['fundamental_leaders']=summarize_leading(leading,membership,now)
+    result['revision_momentum']=revision_momentum(revisions,membership,now)
     result.update(sources=statuses,membership_scope="CURRENT_NIFTY50_STOCK_SUBSET",discovery_count=len(discovery),
         discovery=sorted(discovery,key=lambda r:time(r["published_at"]),reverse=True)[:50])
     return result
