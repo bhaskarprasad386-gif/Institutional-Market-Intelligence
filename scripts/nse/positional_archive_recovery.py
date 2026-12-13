@@ -16,11 +16,11 @@ from datetime import date
 from pathlib import Path
 try:
     from .import_positional_archives import (private_root,read_csv,parse_cash,parse_futures,
-        parse_options,ingest,MAX_ARCHIVE_BYTES,MAX_CSV_BYTES)
+        parse_options,ingest,atomic_json,MAX_ARCHIVE_BYTES,MAX_CSV_BYTES)
     from .positional_recovery_plan import build as inventory
 except ImportError:
     from import_positional_archives import (private_root,read_csv,parse_cash,parse_futures,
-        parse_options,ingest,MAX_ARCHIVE_BYTES,MAX_CSV_BYTES)
+        parse_options,ingest,atomic_json,MAX_ARCHIVE_BYTES,MAX_CSV_BYTES)
     from positional_recovery_plan import build as inventory
 
 CASH="https://nsearchives.nseindia.com/products/content/"
@@ -60,11 +60,21 @@ def seed(base,target):
     for name in ("nse-fo-history","nse-cash-delivery"):
         source=base/name;dest=target/name
         if not source.is_dir():raise ValueError("Missing seed archive")
+        if source.is_symlink() or dest.is_symlink():raise ValueError("Archive directory symlink unsupported")
         dest.mkdir(parents=True,exist_ok=True)
-        # Existing private archive files are preserved; copy only missing files.
+        # Copy dated files only; indexes are derived from the merged inventory.
         for path in sorted(source.glob("*.json")):
             if path.is_symlink():raise ValueError("Symlink seed unsupported")
+            if path.name=="index.json":continue
+            try:
+                if date.fromisoformat(path.stem).isoformat()!=path.stem:continue
+            except ValueError:continue
             output=dest/path.name
+            if output.is_symlink():raise ValueError("Symlink destination unsupported")
+            if not output.exists():
+                obj=json.loads(path.read_text())
+                if obj.get("marketDate")!=path.stem or not isinstance(obj.get("rows"),list) or not obj["rows"]:
+                    raise ValueError("Invalid seed session: "+path.name)
             if not output.exists():
                 with tempfile.NamedTemporaryFile(dir=dest,delete=False) as h:
                     temp=Path(h.name)
@@ -74,6 +84,13 @@ def seed(base,target):
                     try:os.link(temp,output)
                     except FileExistsError:pass
                 finally:temp.unlink(missing_ok=True)
+        dates=[]
+        for p in dest.glob("????-??-??.json"):
+            if p.is_symlink() or not p.is_file() or date.fromisoformat(p.stem).isoformat()!=p.stem:
+                raise ValueError("Invalid private session path")
+            dates.append(p.stem)
+        atomic_json(dest/"index.json",dict(count=len(dates),dates=[
+            dict(marketDate=d,path=d+".json") for d in sorted(dates,reverse=True)]))
 
 def recover(plan,source,authorized=False,max_requests=4,fetcher=fetch,pause=time.sleep):
     private_root(source)
