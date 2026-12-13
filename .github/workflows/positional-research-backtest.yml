@@ -33,6 +33,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_positional_*.py" -v
       - name: Backtest complete archived sessions
         run: python scripts/nse/positional_backtest.py --output positional-backtest-report.json
+      - name: Generate offline historical recovery inventory
+        run: python scripts/nse/positional_recovery_plan.py --output historical-recovery-plan.json
       - name: Probe current F&O stock industry coverage
         run: python scripts/nse/build_fo_sector_membership.py
       - name: Build compact sector rotation research snapshot
@@ -52,6 +54,7 @@ jobs:
           name: positional-research-report
           path: |
             positional-backtest-report.json
+            historical-recovery-plan.json
             sector-rotation-latest.json
             sector-catalysts-latest.json
             public/data/fo-sector-membership-latest.json
