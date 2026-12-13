@@ -7,6 +7,7 @@ NOW="2026-12-11T14:00:00Z"
 def fixture():
     g=dict(source="OHLC_PIVOTS",reference=100,invalidation=98,resistance=107,max_entry=101,risk_pct=2)
     s=dict(market_date="2026-12-11",membership_key="k",membership_mode="OBSERVED",
+        rotation_persistence={"TECH":{"state":"EARLY_ROTATION_WATCH"}},
         sectors={"TECH":{"symbols":["A"]}},stock_ranking={"TECH":[dict(symbol="A",rank=1,status="RESEARCH_ELIGIBLE",geometry=g)]})
     t=dict(market_date=s["market_date"],membership_key="k",options_matched=True,
         sectors={"TECH":[dict(symbol="A",status="ROLLOVER_OPTIONS_RESEARCH_WATCH")]})
@@ -34,6 +35,15 @@ class MasterSelectionTests(unittest.TestCase):
     def test_duplicate_evidence_cannot_qualify(self):
         s,t,f=fixture();t["sectors"]["TECH"]*=2
         self.assertEqual(build(s,t,f,NOW)["sectors"]["TECH"][0]["status"],"WATCH_ONLY")
+    def test_sector_exhaustion_and_missing_persistence(self):
+        s,t,f=fixture()
+        s["rotation_persistence"]["TECH"]["state"]="EXHAUSTION_WATCH"
+        a=build(s,t,f,NOW)["sectors"]["TECH"][0]
+        self.assertIn("SECTOR_LEADERSHIP_EXHAUSTION",a["reasons"])
+        self.assertEqual(a["status"],"WATCH_ONLY")
+        s.pop("rotation_persistence")
+        a=build(s,t,f,NOW)["sectors"]["TECH"][0]
+        self.assertIn("SECTOR_PERSISTENCE_UNCONFIRMED",a["reasons"])
 class StressTests(unittest.TestCase):
     def test_fixed_costs_and_cash_accounting(self):
         from datetime import date,timedelta
