@@ -12,7 +12,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: nse-daily-data-pages
+  group: pages
   cancel-in-progress: false
 
 jobs:
@@ -44,23 +44,13 @@ jobs:
         run: python scripts/nse/build_positional_sector.py
       - name: Build compact stock options sector summary
         run: python scripts/nse/build_sector_derivatives.py --raw "$RUNNER_TEMP/stock-options-eod.json"
-      - name: Commit dated NSE history archive
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/nse-fo-latest.json public/data/nse-fo-history/ public/data/nse-cash-delivery/ public/data/bank-market-daily.json public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json public/data/sector-options-latest.json public/data/fo-sector-membership-latest.json
-          if compgen -G 'public/data/fo-sector-observations/*.json' > /dev/null; then git add -A -- public/data/fo-sector-observations/; fi
-          if git diff --cached --quiet; then
-            echo "NSE archive is already up to date."
-          else
-            git commit -m "data: archive NSE F&O bhavcopy [skip ci]"
-            git push
-          fi
       - name: Refresh free broker coverage, official filings and optional authorized facts
         env:
           CATALYST_FACTS_URL: ${{ secrets.CATALYST_FACTS_URL }}
           CATALYST_FACTS_TOKEN: ${{ secrets.CATALYST_FACTS_TOKEN }}
         run: python scripts/nse/build_sector_catalysts.py
+      - name: Verify matched EOD dates and report source degradation
+        run: python scripts/nse/positional_eod_readiness.py
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -69,6 +59,18 @@ jobs:
         run: npm install
       - name: Build app with daily NSE data
         run: npm run build
+      - name: Commit verified EOD snapshots and archive after successful app build
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/nse-fo-latest.json public/data/nse-fo-history/ public/data/nse-cash-delivery/ public/data/bank-market-daily.json public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json public/data/sector-options-latest.json public/data/fo-sector-membership-latest.json public/data/sector-rotation-latest.json public/data/sector-catalysts-latest.json public/data/sector-eod-readiness.json
+          if compgen -G 'public/data/fo-sector-observations/*.json' > /dev/null; then git add -A -- public/data/fo-sector-observations/; fi
+          if git diff --cached --quiet; then
+            echo "NSE archive is already up to date."
+          else
+            git commit -m "data: archive NSE F&O bhavcopy [skip ci]"
+            git push
+          fi
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
