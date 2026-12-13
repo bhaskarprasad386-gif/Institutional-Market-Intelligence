@@ -13,7 +13,7 @@ try:
     from .positional_execution import simulate, bar_valid
     from .positional_data_audit import audit as archive_audit, sensitivity as discontinuity_sensitivity
     from .positional_oi_integrity import audit as oi_integrity_audit
-    from .positional_corporate_actions import load_actions, reconcile, adjusted_path, structure_diagnostics, summarize as summarize_actions
+    from .positional_corporate_actions import load_actions, reconcile, adjusted_path, structure_diagnostics, participation_diagnostics, summarize as summarize_actions
     from .positional_statistics import path_quality, research_report
     from .positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
     from .positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
@@ -30,7 +30,7 @@ except ImportError:
     from positional_execution import simulate, bar_valid
     from positional_data_audit import audit as archive_audit, sensitivity as discontinuity_sensitivity
     from positional_oi_integrity import audit as oi_integrity_audit
-    from positional_corporate_actions import load_actions, reconcile, adjusted_path, structure_diagnostics, summarize as summarize_actions
+    from positional_corporate_actions import load_actions, reconcile, adjusted_path, structure_diagnostics, participation_diagnostics, summarize as summarize_actions
     from positional_statistics import path_quality, research_report
     from positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
     from positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
@@ -260,6 +260,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
     report["corporate_action_research"]=action_report
     report["futures_oi_integrity"]=oi_integrity_audit(days,futures,load_actions(),report["archive_integrity"]["events"])
     action_report["signal_price_structure_diagnostics"]=structure_diagnostics(days,cash,futures,accepted_actions,cost_pct)
+    action_report["cash_participation_diagnostics"]=participation_diagnostics(days,cash,futures,accepted_actions)
     adjusted_outcomes={v:[] for v in all_variants}
     report["volatility_coverage"]={
         "model_symbol_days":sum(bool(x.get("volatility_model")) for d in option_days if d for x in d.values()),
