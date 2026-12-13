@@ -273,7 +273,6 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
     report["futures_oi_integrity"]=oi_integrity_audit(days,futures,load_actions(),report["archive_integrity"]["events"])
     report["common_expiry_oi_research"]=common_oi_audit(days,futures,report["archive_integrity"]["events"])
     report["advanced_rollover_research"]=rollover_research(days,cash,futures,accepted_actions,report["archive_integrity"]["events"],cost_pct)
-    report["early_accumulation_timing_research"]=early_accumulation_research(days,cash,futures,accepted_actions,report["archive_integrity"]["events"],cost_pct)
     action_report["signal_price_structure_diagnostics"]=structure_diagnostics(days,cash,futures,accepted_actions,cost_pct)
     action_report["cash_participation_diagnostics"]=participation_diagnostics(days,cash,futures,accepted_actions)
     adjusted_outcomes={v:[] for v in all_variants}
@@ -304,6 +303,11 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
     observed=observed_memberships(root,days)
     observed_only={day:m for day,m in observed.items() if day not in sector_days}
     sector_days.update(observed_only)
+    report["early_accumulation_timing_research"]=early_accumulation_research(
+        days,cash,futures,accepted_actions,report["archive_integrity"]["events"],cost_pct,
+        memberships=sector_days,option_days=option_days)
+    report["early_accumulation_timing_research"]["sector_coverage"].update(
+        archived_membership_sessions=dated_membership_count,observed_proxy_membership_sessions=len(observed_only))
     sector_report={"archived_membership_sessions":dated_membership_count,
         "observed_proxy_membership_sessions":len(observed_only),
         "observed_proxy_policy":"Latest observation known by signal close; maximum seven calendar days carry-forward. Not official historical effective membership.",
