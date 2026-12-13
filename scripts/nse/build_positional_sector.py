@@ -11,16 +11,20 @@ try:
     from .positional_sector import snapshot
     from .positional_sector_rank import rank_stocks
     from .positional_sector_persistence import persistence
+    from .positional_sector_rollover import profiles,aggregate as aggregate_rollover
+    from .positional_data_audit import audit as archive_audit
 except ImportError:
     from positional_backtest import cash_snapshot, futures_snapshot
     from positional_sector import snapshot
     from positional_sector_rank import rank_stocks
     from positional_sector_persistence import persistence
+    from positional_sector_rollover import profiles,aggregate as aggregate_rollover
+    from positional_data_audit import audit as archive_audit
 
 
 def build(root):
     fo=root/"nse-fo-history"
-    items=sorted(json.loads((fo/"index.json").read_text())["dates"],key=lambda x:x["marketDate"])[-61:]
+    items=sorted(json.loads((fo/"index.json").read_text())["dates"],key=lambda x:x["marketDate"])[-258:]
     if len(items)<26:
         return dict(status="INSUFFICIENT_HISTORY",sectors={})
     days=[x["marketDate"] for x in items]
@@ -41,11 +45,10 @@ def build(root):
             if data["marketDate"]!=d:
                 raise ValueError("Cash date mismatch")
             cash.append(cash_snapshot(data["rows"],d,symbols))
-        if i>=len(items)-6:
-            data=json.loads((fo/item["path"]).read_text())
-            if data["marketDate"]!=d:
-                raise ValueError("FO date mismatch")
-            futures.append(futures_snapshot(data["rows"],d,{s:x["close"] for s,x in cash[-1].items()}))
+        data=json.loads((fo/item["path"]).read_text())
+        if data["marketDate"]!=d:
+            raise ValueError("FO date mismatch")
+        futures.append(futures_snapshot(data["rows"],d,{s:x["close"] for s,x in cash[-1].items()}))
     source=root/"nse-sector-history"/(day+".json")
     if source.exists():
         p=json.loads(source.read_text())
@@ -72,15 +75,18 @@ def build(root):
             mode="CURRENT_NIFTY50_STOCK_SUBSET_PREVIEW"
             stamp=p.get("updatedAt")
             minimum=3
-    sectors,features=snapshot(membership,cash[-26:],futures,min_members=minimum)
-    ranked=rank_stocks(sectors,features,cash)
+    sectors,features=snapshot(membership,cash[-26:],futures[-6:],min_members=minimum)
+    ranked=rank_stocks(sectors,features,cash[-61:])
     rotation_persistence=persistence(sectors,features,cash)
+    events=archive_audit(days,cash,futures,[None]*len(days))["events"]
+    rolls=profiles(days,futures,events,{day,days[-6]})
+    sector_rollover=aggregate_rollover(sectors,features,rolls.get(day,{}),rolls.get(days[-6],{}))
     cohort_key=hashlib.sha256(json.dumps({k:x["symbols"] for k,x in sectors.items()},sort_keys=True,separators=(",",":")).encode()).hexdigest()
     return dict(status="RESEARCH_ONLY" if sectors else "INSUFFICIENT_COVERAGE",
         membership_key=cohort_key,
         market_date=day,membership_mode=mode,membership_timestamp=stamp,
         mapped_fo_stocks=len(symbols&set(membership)),universe_fo_stocks=len(symbols),unmapped_fo_stocks=sorted(symbols-set(membership)),eligible_market_stocks=len(features),
-        sectors=sectors,rotation_persistence=rotation_persistence,stock_ranking=ranked,ranking_status="RESEARCH_ONLY" if ranked else "INSUFFICIENT_HISTORY",limitations="Equal-stock median, not index performance. Current membership preview covers only a subset. OI and delivery are not verified fund flows. Phase labels are uncalibrated hypotheses.")
+        sectors=sectors,sector_rollover=sector_rollover,rotation_persistence=rotation_persistence,stock_ranking=ranked,ranking_status="RESEARCH_ONLY" if ranked else "INSUFFICIENT_HISTORY",limitations="Equal-stock median, not index performance. Current membership preview covers only a subset. OI and delivery are not verified fund flows. Phase labels are uncalibrated hypotheses.")
 
 
 if __name__=="__main__":
