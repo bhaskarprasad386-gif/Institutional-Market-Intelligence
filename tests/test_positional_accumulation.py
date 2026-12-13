@@ -6,7 +6,8 @@ def cash_row(p=100,volume=100,delivery=40):
 
 def future_row(oi=1000,prev=990,basis=1,price=101,expiries=("2026-12-29","2027-01-25")):
     return dict(oi=oi,oi_pct=100*(oi/prev-1),near_delta=oi-prev,deferred_delta=0,
-                futures_reference=price,basis=basis,expiry_set=expiries)
+                futures_reference=price,basis=basis,expiry_set=expiries,
+                contract_oi={expiries[0]:dict(oi=oi-200,delta=oi-prev,lot=100),expiries[1]:dict(oi=200,delta=0,lot=100)})
 
 class PositionalAccumulationTests(unittest.TestCase):
     def test_delivery_baseline_does_not_include_recent_window(self):
@@ -64,3 +65,11 @@ class PositionalAccumulationTests(unittest.TestCase):
         found,coverage=candidates(current,{"A":cash_row(volume=150,delivery=90)},fo,hist)
         self.assertIn(("A","delivery_absorption"),found)
         self.assertEqual(coverage["futures_eligible"],1)
+
+    def test_missing_lot_metadata_and_offsetting_contract_gaps(self):
+        rows=[future_row(1000+10*i,990+10*i) for i in range(6)]
+        bad=dict(rows[-1],contract_oi={})
+        self.assertIsNone(futures_features(rows[:-1],bad))
+        rows[-1]["contract_oi"]["2026-12-29"]["delta"]+=50
+        rows[-1]["contract_oi"]["2027-01-25"]["delta"]-=50
+        self.assertIsNone(futures_features(rows[:-1],rows[-1]))
