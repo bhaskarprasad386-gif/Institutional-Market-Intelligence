@@ -73,7 +73,7 @@ def build(root,now,fetcher=fetch,sector_file=None):
             statuses[source]={"status":"UNAVAILABLE","error_type":type(exc).__name__}
     # Free discovery runs regardless of optional private facts configuration.
     public=collect_public_broker(fetcher,aliases,now)
-    statuses["FREE_PUBLIC_BROKER_NEWS"]={"status":public["status"],"matched":public["matched"]}
+    statuses["FREE_PUBLIC_BROKER_NEWS"]={"status":public["status"],"matched":public["matched"],"attempt_errors":public.get("attempt_errors",[])}
     records=[]
     url=os.environ.get("CATALYST_FACTS_URL")
     token=os.environ.get("CATALYST_FACTS_TOKEN")
