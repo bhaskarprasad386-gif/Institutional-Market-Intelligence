@@ -246,6 +246,34 @@ def atomic_json(path,record):
         finally:os.close(fd)
     finally:tmp.unlink(missing_ok=True)
 
+def validated_option_rows(record,day):
+    """Structural stock-options validation, not a PCR/IV coverage guarantee."""
+    rows=record.get("rows")
+    if record.get("marketDate")!=day or not isinstance(rows,list) or not rows:
+        raise ValueError("Missing or mismatched options session")
+    if "rowCount" in record and record["rowCount"]!=len(rows):
+        raise ValueError("Options row count mismatch")
+    result={}
+    def finite(v):
+        return type(v) in (int,float) and math.isfinite(v)
+    for r in rows:
+        if not isinstance(r,dict):raise ValueError("Invalid option row")
+        symbol=r.get("symbol");expiry=r.get("expiryDate");side=r.get("optionType")
+        strike=r.get("strike");oi=r.get("openInterest");delta=r.get("changeOpenInterest")
+        if (not isinstance(symbol,str) or not symbol.strip() or r.get("tradeDate")!=day
+            or r.get("instrumentType") not in ("STO","OPTSTK")
+            or not isinstance(expiry,str) or dt.date.fromisoformat(expiry).isoformat()!=expiry or expiry<day
+            or side not in ("CE","PE") or not finite(strike) or strike<=0 or not finite(oi) or oi<0):
+            raise ValueError("Invalid stock option identity or OI")
+        if delta is not None and (not finite(delta) or oi-delta<0):raise ValueError("Invalid option OI change")
+        for k in ("volume","closePrice","settlementPrice","lotSize"):
+            v=r.get(k)
+            if v is not None and (not finite(v) or v<0):raise ValueError("Invalid option numeric field")
+        key=(symbol,expiry,strike,side)
+        if key in result:raise ValueError("Duplicate stock option identity")
+        result[key]=r
+    return result
+
 def ingest(source, root, supplement_ohlc=False):
     private_root(root)
     report = {}
@@ -288,11 +316,20 @@ def ingest(source, root, supplement_ohlc=False):
                         stats["supplement_conflicts"]+=conflicts
                         if filled:
                             atomic_json(dest,existing)
+                    elif folder=="nse-options-history":
+                        # Never silently skip a corrupt or truncated existing file.
+                        # Retain it for operator review, without an automatic overwrite.
+                        payload,digest=read_csv(path)
+                        original=validated_option_rows(json.loads(dest.read_text()),day)
+                        incoming=validated_option_rows(dict(marketDate=day,rows=parser(payload,day)),day)
+                        if original!=incoming:
+                            raise ValueError("Existing option archive differs from validated raw session; review required")
                     continue
                 payload,digest=read_csv(path)
                 rows=parser(payload,day)
                 record=dict(source="User-authorized offline NSE archive",fileName=path.name,
                     sourceSha256=digest,marketDate=day,rowCount=len(rows),rows=rows)
+                if folder=="nse-options-history":validated_option_rows(record,day)
                 atomic_json(dest,record)
                 stats["imported"]+=1
             except (ValueError, OSError, KeyError, RuntimeError, zipfile.BadZipFile) as exc:
