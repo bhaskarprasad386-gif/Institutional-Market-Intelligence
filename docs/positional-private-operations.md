@@ -112,3 +112,13 @@ After a dedicated host is selected, its operator must review storage capacity, p
 The proposed timer runs Monday–Friday at 20:00 IST, with missed-run catch-up disabled. It is an **offline import** schedule, not an NSE acquisition schedule and not an exchange-calendar detector. It requires a separately refreshed, reviewed checkout and authorized source files delivered locally; it never pulls Git changes or issues market-data requests. The service has a private network namespace, a read-only system tree except for its private workspace, and initial CPU/memory/task limits (50% of one CPU, 1 GiB, 32 tasks). These limits require real host profiling and may need adjustment.
 
 On the dedicated host only, after manual acceptance, review the units with `systemd-analyze verify` and the calendar expression with `systemd-analyze calendar 'Mon..Fri *-*-* 20:00:00 Asia/Kolkata'`. A passing unit syntax check does not prove runtime capacity or data availability. Do not enable the timer until the independent host and archive permissions have been confirmed.
+
+## Storage capacity measurement
+
+Before allocating storage on the independent host, measure the actual dated JSON files in the checkout:
+
+```bash
+python scripts/nse/positional_storage_capacity.py --base public/data
+```
+
+After workspace initialization, also pass `--workspace "$WORK"` to measure bytes still needed for the seed and compare them with filesystem free space plus the configurable reserve. Daily private sync now rejects insufficient seed capacity before import. The lower bound excludes raw recovery files, missing historical options and sectors, indexes, filesystem overhead, checkout, backups, and working memory. It is not a purchase recommendation or a full recovered-archive estimate. Measure actual authorized sample files before sizing the complete archive. CI generates only an aggregate capacity report without downloading market data.
