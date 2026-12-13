@@ -12,9 +12,11 @@ from statistics import median, mean
 try:
     from .positional_execution import simulate, bar_valid
     from .positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
+    from .positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
 except ImportError:
     from positional_execution import simulate, bar_valid
     from positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
+    from positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
 
 ROOT = Path("public/data")
 HORIZONS = (1, 3, 10, 15)
@@ -211,7 +213,8 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             "Signal observations not a capital-constrained portfolio. Thresholds are research hypotheses; no probability calibration.",
             "Missing forward paths are counted as censored, not wins. Fixed 16-session non-overlap per symbol and variant."],
         "splits":{}}
-    all_variants = VARIANTS + REGIME_VARIANTS
+    all_variants = VARIANTS + REGIME_VARIANTS + STRUCTURE_VARIANTS
+    report["structure_research"] = "Exploratory 60-session prior pivot geometry. Close-only levels are proxies. Next-close entry-zone diagnostics are descriptive, not executable fills. Separate OHLC geometry simulation uses frozen signal-day invalidation and resistance."
     report["regime_research"] = "Exploratory ablations of early positioning, using point-in-time futures-stock breadth (not NSE index). Previously inspected holdout is not fresh independent validation for these variants."
     for label,(start,end) in zip(("development","validation","holdout"), splits):
         trades={v:[] for v in all_variants}
@@ -219,12 +222,19 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
         overlap=defaultdict(int)
         execution={v:[] for v in all_variants}
         execution_status={v:defaultdict(int) for v in all_variants}
+        geometry_status={v:defaultdict(int) for v in STRUCTURE_VARIANTS}
+        geometry_source={v:defaultdict(int) for v in STRUCTURE_VARIANTS}
+        geometry_execution={v:[] for v in STRUCTURE_VARIANTS}
+        geometry_execution_status={v:defaultdict(int) for v in STRUCTURE_VARIANTS}
         blocked={}
         for i in range(max(20,start),end-16):
             base = list(candidates(futures[i],futures[i-1],cash[i],cash[i-20:i]))
             early = {symbol for symbol, variant in base if variant == VARIANTS[1]}
             extra = list(research_candidates(futures[i],cash[i],futures[i-2:i],cash[i-20:i],early))
-            for symbol,variant in base + extra:
+            rollover = {symbol for symbol, variant in base if variant == VARIANTS[0]}
+            structures = list(structure_candidates(futures[i],cash[i],cash[max(0,i-60):i],early,rollover,cost_pct))
+            geometry = {(symbol,variant):g for symbol,variant,g in structures}
+            for symbol,variant in base + extra + [(s,v) for s,v,_ in structures]:
                 key=(symbol,variant)
                 if blocked.get(key,-1)>=i:
                     overlap[variant]+=1
@@ -236,6 +246,24 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 execution_status[variant][fill["status"]]+=1
                 if fill["status"]=="completed":
                     execution[variant].append(fill)
+                if key in geometry:
+                    g=geometry[key]
+                    geometry_source[variant][g["source"]]+=1
+                    geometry_status[variant][entry_geometry_at_price(g,closes[0],cost_pct)]+=1
+                    if not bar_valid(bars[0]):
+                        geometry_execution_status[variant]["missing_ohlc"]+=1
+                    else:
+                        entry=bars[0]["open"]
+                        status=entry_geometry_at_price(g,entry,cost_pct)
+                        if status!="VALID":
+                            geometry_execution_status[variant][status]+=1
+                        else:
+                            stop=100*(entry-g["invalidation"])/entry
+                            target=100*(g["resistance"]-entry)/entry
+                            actual=simulate(g["reference"],bars,stop,target,cost_pct=cost_pct)
+                            geometry_execution_status[variant][actual["status"]]+=1
+                            if actual["status"]=="completed":
+                                geometry_execution[variant].append(actual)
                 result=evaluate(closes,cost_pct,stop_pct,target_pct)
                 if result is None:
                     censored[variant]+=1
@@ -250,7 +278,13 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 mean_net=mean(x["net_return"] for x in execution[v]) if execution[v] else None,
                 win_pct=100*mean(x["net_return"]>0 for x in execution[v]) if execution[v] else None,
                 mean_known_mae=mean(x["known_mae_lower_bound"] for x in execution[v]) if execution[v] else None,
-                ambiguous_bars=sum(x["ambiguous_bar"] for x in execution[v])) for v in all_variants}}
+                ambiguous_bars=sum(x["ambiguous_bar"] for x in execution[v])) for v in all_variants},
+            "structure_geometry":{v:dict(level_sources=dict(geometry_source[v]),
+                next_close_diagnostics=dict(geometry_status[v]),
+                ohlc_status=dict(geometry_execution_status[v]),
+                completed=len(geometry_execution[v]),
+                mean_net=mean(x["net_return"] for x in geometry_execution[v]) if geometry_execution[v] else None,
+                win_pct=100*mean(x["net_return"]>0 for x in geometry_execution[v]) if geometry_execution[v] else None) for v in STRUCTURE_VARIANTS}}
     return report
 
 
