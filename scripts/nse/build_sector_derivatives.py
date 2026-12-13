@@ -20,7 +20,7 @@ def build(root,raw,sector):
               membership_timestamp=sector.get("membership_timestamp"),
               membership_key=sector.get("membership_key"),
               generated_at=datetime.now(timezone.utc).isoformat(),
-              status="UNAVAILABLE",sectors={},eligible_stock_options=0)
+              status="UNAVAILABLE",sectors={},stocks={},eligible_stock_options=0)
     if not d or not raw or raw.get("marketDate")!=d or raw.get("status")!="FETCHED":
         base["reason"]="NO_MATCHED_DATE_STOCK_OPTIONS"
         return base
@@ -38,8 +38,15 @@ def build(root,raw,sector):
     futures=futures_snapshot(fo_payload["rows"],d,{s:x["close"] for s,x in cash.items()})
     features=snapshot(raw["rows"],d,cash,futures)
     result=aggregate(sector["sectors"],features)
+    cohort={s for x in sector["sectors"].values() for s in x["symbols"]}
+    stocks={s:dict(expiry=x["expiry"],pcr_change=x["pcr_change"],oi_pcr=x["oi_pcr"],
+                   put_oi_change_pct=x["put_oi_change_pct"],call_oi_change_pct=x["call_oi_change_pct"],
+                   atm_iv_pct=x.get("volatility_model",{}).get("atm_iv_pct"),
+                   wing_skew_vol_points=x.get("volatility_model",{}).get("wing_skew_vol_points"),
+                   iv_term_slope_vol_points=x.get("iv_term_slope_vol_points"))
+            for s,x in features.items() if s in cohort}
     base.update(status="RESEARCH_ONLY" if any(x["status"]=="PCR_COVERED" for x in result.values()) else "INSUFFICIENT_COVERAGE",
-        eligible_stock_options=len(features),sectors=result,source_url=raw.get("sourceUrl"),
+        eligible_stock_options=len(features),sectors=result,stocks=stocks,source_url=raw.get("sourceUrl"),
         limitations="Equal-stock median; OI PCR is unsigned. IV is Black-76 EOD estimate. No inference of dealer positioning. Coverage gates apply.")
     return base
 
