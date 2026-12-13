@@ -85,7 +85,7 @@ def recover(plan,source,authorized=False,max_requests=4,fetcher=fetch,pause=time
         day=row["market_date"]
         for kind,flag in (("cash","cash_required"),("fo","options_file_required")):
             if row.get(flag):jobs.append((day,kind))
-    jobs=sorted(set(jobs),key=lambda j:(j[0],j[1]),reverse=True)
+    jobs=sorted(set(jobs),key=lambda j:(j[0],j[1]=="cash"),reverse=True)
     results=[];requests=0;blocked=False
     for day,kind in jobs:
         url,suffix,limit=source_spec(day,kind)
