@@ -48,6 +48,7 @@ def build(root,raw,sector):
             for s,x in features.items() if s in cohort}
     base.update(status="RESEARCH_ONLY" if any(x["status"]=="PCR_COVERED" for x in result.values()) else "INSUFFICIENT_COVERAGE",
         eligible_stock_options=len(features),sectors=result,stocks=stocks,source_url=raw.get("sourceUrl"),
+        source_sha256=raw.get("sourceSha256"),source_observed_at=raw.get("observedAt"),
         limitations="Equal-stock median; OI PCR is unsigned. IV is Black-76 EOD estimate. No inference of dealer positioning. Coverage gates apply.")
     return base
 
