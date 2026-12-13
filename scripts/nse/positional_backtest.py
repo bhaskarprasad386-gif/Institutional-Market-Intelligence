@@ -11,6 +11,7 @@ from pathlib import Path
 from statistics import median, mean
 try:
     from .positional_execution import simulate, bar_valid
+    from .positional_data_audit import audit as archive_audit, sensitivity as discontinuity_sensitivity
     from .positional_statistics import path_quality, research_report
     from .positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
     from .positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
@@ -25,6 +26,7 @@ try:
     from .positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
 except ImportError:
     from positional_execution import simulate, bar_valid
+    from positional_data_audit import audit as archive_audit, sensitivity as discontinuity_sensitivity
     from positional_statistics import path_quality, research_report
     from positional_options import snapshot as option_snapshot, candidates as option_candidates, VARIANTS as OPTION_VARIANTS
     from positional_volatility import candidates as volatility_candidates, realized_context, VARIANTS as VOLATILITY_VARIANTS
@@ -92,13 +94,14 @@ def futures_snapshot(rows, day, cash_spots=None):
 
 
 def cash_snapshot(rows, day, symbols):
-    out, duplicates = {}, set()
+    out, duplicates, seen = {}, set(), set()
     for row in rows:
         s = row.get("symbol")
         if s not in symbols or row.get("series") != "EQ" or row.get("tradeDate") != day:
             continue
-        if s in out:
+        if s in seen:
             duplicates.add(s)
+        seen.add(s)
         p = number(row.get("closePrice"))
         if p is None or p <= 0:
             continue
@@ -247,6 +250,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
         snapshot=option_snapshot(payload["rows"],day,cash[i],futures[i])
         realized_context(snapshot,cash[i],cash[max(0,i-20):i])
         option_days.append(snapshot)
+    report["archive_integrity"]=archive_audit(days,cash,futures,option_days)
     report["volatility_coverage"]={
         "model_symbol_days":sum(bool(x.get("volatility_model")) for d in option_days if d for x in d.values()),
         "skew_symbol_days":sum(x.get("volatility_model",{}).get("wing_skew_vol_points") is not None for d in option_days if d for x in d.values()),
@@ -410,6 +414,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
     report["sector_rotation_research"]=sector_report
     report["accumulation_research"]["coverage"]=dict(accumulation_coverage)
     report["statistical_research"]=research_report(days,pooled,cost_pct)
+    report["unreconciled_price_sensitivity"]={v:discontinuity_sensitivity(rows) for v,rows in pooled.items()}
     report["exit_policy_research"]={v:summarize_exits(rows) for v,rows in pooled.items()}
     report["exposure_diagnostics"]={v:exposure_diagnostic(rows) for v,rows in pooled.items()}
     report["exit_policy_limitations"]="Signal-close decisions execute at next observed close; not actual fills. Exposure diagnostic is not a portfolio backtest; complete paths only."
