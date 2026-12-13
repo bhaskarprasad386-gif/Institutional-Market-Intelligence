@@ -16,12 +16,14 @@ try:
     from .positional_earnings_extract import collect as collect_earnings
     from .positional_public_broker import collect as collect_public_broker
     from .positional_sector_confluence import combine
+    from .positional_stock_confluence import overlay
     from .positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
 except ImportError:
     from positional_catalysts import summarize,time
     from positional_earnings_extract import collect as collect_earnings
     from positional_public_broker import collect as collect_public_broker
     from positional_sector_confluence import combine
+    from positional_stock_confluence import overlay
     from positional_fundamental_leaders import summarize_leading,revision_momentum,TYPES
 
 FEEDS={
@@ -152,6 +154,7 @@ def build(root,now,fetcher=fetch,sector_file=None):
     sector=json.loads(sector_file.read_text()) if sector_file.exists() else {}
     derivatives=json.loads(derivative_file.read_text()) if derivative_file.exists() else {}
     result["confluence"]=combine(sector,derivatives,result)
+    result["stock_confluence"]=overlay(sector,derivatives,result)
     return result
 
 if __name__=="__main__":
