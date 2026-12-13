@@ -15,6 +15,7 @@ try:
     from .positional_oi_integrity import audit as oi_integrity_audit
     from .positional_common_oi import audit as common_oi_audit
     from .positional_rollover_intelligence import run as rollover_research
+    from .positional_sector_rollover import profiles as rollover_profiles,aggregate as aggregate_rollover,summarize as summarize_rollover
     from .positional_adjusted_comparison import compare as compare_adjusted
     from .positional_corporate_actions import load_actions, reconcile, adjusted_path, structure_diagnostics, participation_diagnostics, summarize as summarize_actions
     from .positional_statistics import path_quality, research_report
@@ -35,6 +36,7 @@ except ImportError:
     from positional_oi_integrity import audit as oi_integrity_audit
     from positional_common_oi import audit as common_oi_audit
     from positional_rollover_intelligence import run as rollover_research
+    from positional_sector_rollover import profiles as rollover_profiles,aggregate as aggregate_rollover,summarize as summarize_rollover
     from positional_adjusted_comparison import compare as compare_adjusted
     from positional_corporate_actions import load_actions, reconcile, adjusted_path, structure_diagnostics, participation_diagnostics, summarize as summarize_actions
     from positional_statistics import path_quality, research_report
@@ -315,6 +317,9 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             "benchmark":"All eligible F&O stocks; equal-stock median",
             "mapped_stocks":len(current_map),"eligible_sectors":len(latest),
             "sectors":latest,"research_only":True}
+    requested_roll_days={days[j] for i,d in enumerate(days) if d in sector_days and i>=5 for j in (i-5,i)}
+    historical_rollovers=rollover_profiles(days,futures,report['archive_integrity']['events'],requested_roll_days) if requested_roll_days else {}
+    sector_rollover_splits={}
     leadlag_splits={}
     accumulation_coverage=defaultdict(int)
     report["accumulation_research"]={"scope":"Individual stock daily EOD; 10/15 session horizons",
@@ -336,6 +341,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
         geometry_execution_status={v:defaultdict(int) for v in STRUCTURE_VARIANTS + RANK_VARIANTS}
         blocked={}
         sector_outcomes=[]
+        sector_rollover_outcomes=[]
         sector_censored=0
         sector_evaluated=0
         for i in range(max(20,start),end-16):
@@ -357,6 +363,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             if days[i] in sector_days:
                 sectors,features=sector_snapshot(sector_days[days[i]],cash[max(0,i-25):i+1],futures[i-5:i+1])
                 rotations=list(sector_candidates(sectors,features))
+                roll_sector=aggregate_rollover(sectors,features,historical_rollovers.get(days[i],{}),historical_rollovers.get(days[i-5],{}))
                 persistent=persistence(sectors,features,cash[max(0,i-20):i+1])
                 ranking=rank_stocks(sectors,features,cash[max(0,i-60):i+1],option_days[i] or {},cost_pct)
                 ranked=list(ranked_candidates(ranking))
@@ -368,6 +375,9 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                     if a is None or b is None:
                         sector_censored+=1
                         continue
+                    rx=roll_sector["sectors"].get(name,{})
+                    if rx.get("status")=="RESEARCH_ONLY":
+                        sector_rollover_outcomes.append(dict(session=i,sector=name,watch=rx["rotation_watch"],relative10=a["relative_return"],relative15=b["relative_return"]))
                     sector_outcomes.append(dict(date=days[i],session=i,sector=name,phase=x["phase"],persistence_state=persistent.get(name,{}).get("state"),relative5=x["relative"][5],acceleration=x["acceleration"],
                         relative10=a["relative_return"],relative15=b["relative_return"]))
             for symbol,variant in base + extra + [(s,v) for s,v,_ in structures] + options + vol + accum + rotations + [(s,v) for s,v,_ in ranked]:
@@ -413,6 +423,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 trades[variant].append(dict(symbol=symbol,signal_date=days[i],
                     entry_date=days[i+1],last_date=days[i+16],**result))
         leadlag_splits[label]=sector_outcomes
+        sector_rollover_splits[label]=summarize_rollover(sector_rollover_outcomes)
         sector_report["historical_splits"][label]={"evaluated_sessions":sector_evaluated,"censored":sector_censored,"phase_outcomes":summarize_outcomes(sector_outcomes)}
         for v in all_variants:
             pooled[v].extend(trades[v])
@@ -431,6 +442,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 completed=len(geometry_execution[v]),
                 mean_net=mean(x["net_return"] for x in geometry_execution[v]) if geometry_execution[v] else None,
                 win_pct=100*mean(x["net_return"]>0 for x in geometry_execution[v]) if geometry_execution[v] else None) for v in STRUCTURE_VARIANTS + RANK_VARIANTS}}
+    sector_report["rollover_research"]=sector_rollover_splits
     sector_report["leadlag_research"]=sector_leadlag_report(leadlag_splits)
     sector_report["persistence_research"]={k:summarize_persistence(v) for k,v in leadlag_splits.items()}
     sector_report["probability_research"]=calibration([r for rows in leadlag_splits.values() for r in rows])
