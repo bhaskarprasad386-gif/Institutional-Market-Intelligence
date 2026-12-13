@@ -198,3 +198,70 @@ class SectorAccumulationTests(unittest.TestCase):
         self.assertGreater(dev["sector_variants"][SECTOR_ARMS[6]]["n"],0)
         dev=run(days,cash,future,{},[],option_days=options)["splits"]["development"]
         self.assertTrue(all(v["n"]==0 for v in dev["sector_variants"].values()))
+
+
+from scripts.nse.positional_early_accumulation import migration_context,MIGRATION_ARMS
+
+class CapitalMigrationTests(unittest.TestCase):
+    def cohort(self):
+        f={f"M{i}":dict(ret5=0,previous5=0,ret20=0,delivery=False) for i in range(30)}
+        m={}
+        for i in range(4):
+            f[f"R{i}"]=dict(ret5=2,previous5=-1,ret20=-2,delivery=True)
+            f[f"D{i}"]=dict(ret5=-2,previous5=2,ret20=3,delivery=False)
+            m[f"R{i}"]="RECEIVER"
+            m[f"D{i}"]="DONOR"
+        f["S"]=dict(ret5=3,previous5=0,ret20=0,delivery=True)
+        m["S"]="RECEIVER"
+        old={s:roll_profile(roll_percentile=70) for s in m if s!="S"}
+        now={s:roll_profile(roll_percentile=80 if s.startswith("R") else 60) for s in old}
+        return f,m,old,now
+
+    def test_matched_pair_and_independent_rollover(self):
+        f,m,old,now=self.cohort()
+        x,status=migration_context("S",f,m,f,now,old)
+        self.assertEqual(status,"OK")
+        self.assertEqual((x["receiver"],x["donor"]),("RECEIVER","DONOR"))
+        self.assertEqual(x["delivery_divergence"],1)
+        self.assertTrue(x["rollover_aligned"])
+        x,status=migration_context("S",f,m,f,{},old)
+        self.assertEqual(status,"OK")
+        self.assertFalse(x["rollover_covered"])
+        self.assertFalse(x["rollover_aligned"])
+
+    def test_expiry_change_does_not_confirm_migration(self):
+        f,m,old,now=self.cohort()
+        for i in range(4):now[f"D{i}"]["expiry"]="2026-02-24"
+        x,_=migration_context("S",f,m,f,now,old)
+        self.assertFalse(x["rollover_covered"])
+        self.assertFalse(x["rollover_aligned"])
+
+    def test_candidate_exclusion_and_no_donor(self):
+        f,m,old,now=self.cohort()
+        x,_=migration_context("S",f,m,f,now,old)
+        f["S"]["ret5"]=100
+        y,_=migration_context("S",f,m,f,now,old)
+        self.assertEqual(x,y)
+        for i in range(4):f[f"D{i}"]["previous5"]=-1
+        self.assertEqual(migration_context("S",f,m,f,now,old)[1],"NO_FADING_SECTOR")
+
+    @patch("scripts.nse.positional_early_accumulation.rotation_features")
+    @patch("scripts.nse.positional_early_accumulation.profiles")
+    @patch("scripts.nse.positional_early_accumulation.common_contract_features")
+    @patch("scripts.nse.positional_early_accumulation.setup",return_value={"state":"PRE"})
+    def test_pre_breakout_pair_arms_and_missing_rollover(self,g,oi,p,rf):
+        days=[(date(2025,1,1)+timedelta(days=i)).isoformat() for i in range(150)]
+        f,m,old,now=self.cohort()
+        rf.return_value=f
+        oi.return_value=({"oi_change5_pct":3,"oi_positive_days":4},"OK")
+        p.return_value={}
+        cash=[{"S":{"close":100}} for _ in days]
+        futures=[{s:{} for s in f} for _ in days]
+        result=run(days,cash,futures,{},[],memberships={d:m for d in days})
+        v=result["splits"]["development"]["migration_variants"]
+        self.assertGreater(v[MIGRATION_ARMS[0]]["n"],0)
+        self.assertGreater(v[MIGRATION_ARMS[1]]["n"],0)
+        self.assertEqual(v[MIGRATION_ARMS[2]]["n"],0)
+        g.return_value={"state":"TRIGGER","pivot":100}
+        v=run(days,cash,futures,{},[],memberships={d:m for d in days})["splits"]["development"]["migration_variants"]
+        self.assertTrue(all(x["n"]==0 for x in v.values()))
