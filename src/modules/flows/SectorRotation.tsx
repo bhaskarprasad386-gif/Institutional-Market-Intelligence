@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 type Sector = {
-  phase: string; confirmation: string; covered: number; members: number; symbols: string[];
+  phase: string; confirmation: string; rotation_watch?: string; covered: number; members: number; symbols: string[];
   relative: Record<string, number>; returns: Record<string, number>; acceleration: number;
   relative5_rank: number; rank_improvement: number; acceleration_rank: number;
   breadth5: number; outperform_breadth5: number; above20: number; dispersion5: number;
@@ -56,7 +56,7 @@ export default function SectorRotation() {
       <label>Sort <select value={order} onChange={e=>setOrder(e.target.value)}><option value="acceleration">Emerging momentum</option><option value="strength">Current leadership</option><option value="rank">Rank improvement</option></select></label>
     </div>
     <div style={{overflowX:"auto"}}><table><thead><tr><th>Sector</th><th>Phase / evidence</th><th>RS rank</th><th>Rank Δ</th><th>3D RS</th><th>5D RS</th><th>10D RS</th><th>20D RS</th><th>Acceleration</th><th>5D breadth</th><th>Above SMA20</th><th>Delivery / coverage</th><th>OI / coverage</th><th>Stocks</th></tr></thead>
-      <tbody>{rows.map(([name,x])=><tr key={name}><td><strong>{name}</strong></td><td><strong style={{color:colors[x.phase]}}>{x.phase}</strong><br/><small>{x.confirmation}</small></td><td>{x.relative5_rank}</td><td>{signed(x.rank_improvement)}</td>{[3,5,10,20].map(h=><td key={h}>{signed(x.relative[String(h)])}</td>)}<td>{signed(x.acceleration)}</td><td>{percentage(x.breadth5)}</td><td>{percentage(x.above20)}</td><td>{percentage(x.delivery_participation)} / {percentage(x.delivery_coverage)}</td><td>{percentage(x.oi_participation)} / {percentage(x.oi_coverage)}</td><td><details><summary>{x.covered}/{x.members}</summary>{x.symbols.join(", ")}</details></td></tr>)}</tbody></table></div>
+      <tbody>{rows.map(([name,x])=><tr key={name}><td><strong>{name}</strong></td><td><strong style={{color:colors[x.phase]}}>{x.phase}</strong><br/><small>{x.rotation_watch?.replace(/_/g," ") ?? "—"}</small><br/><small>{x.confirmation}</small></td><td>{x.relative5_rank}</td><td>{signed(x.rank_improvement)}</td>{[3,5,10,20].map(h=><td key={h}>{signed(x.relative[String(h)])}</td>)}<td>{signed(x.acceleration)}</td><td>{percentage(x.breadth5)}</td><td>{percentage(x.above20)}</td><td>{percentage(x.delivery_participation)} / {percentage(x.delivery_coverage)}</td><td>{percentage(x.oi_participation)} / {percentage(x.oi_coverage)}</td><td><details><summary>{x.covered}/{x.members}</summary>{x.symbols.join(", ")}</details></td></tr>)}</tbody></table></div>
     {rows.length===0 && <p className="muted">No sectors with adequate coverage for this view.</p>}
     <p className="muted">RS and acceleration are percentage-point differences versus the eligible stock universe. Rank change compares the current and prior five-session windows using the same cohort. {data?.limitations ?? ""} Neither a phase label nor a supported status is a validated prediction or trade recommendation.</p>
   </section>;
