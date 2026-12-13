@@ -11,10 +11,12 @@ from pathlib import Path
 from statistics import median, mean
 try:
     from .positional_execution import simulate, bar_valid
+    from .positional_statistics import path_quality, research_report
     from .positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from .positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
 except ImportError:
     from positional_execution import simulate, bar_valid
+    from positional_statistics import path_quality, research_report
     from positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
 
@@ -140,7 +142,8 @@ def evaluate(closes, cost_pct=.3, stop_pct=2, target_pct=4):
     return dict(**{f"r{h}": ret[h-1]-cost_pct for h in HORIZONS},
         mae=min(0, *ret), mfe=max(0, *ret), gross_r15=ret[-1],
         exit_day=exit_day, exit_reason=reason, exit_net=ret[exit_day-1]-cost_pct,
-        large_jump=any(abs(change(b,a)) >= 25 for a,b in zip(closes, closes[1:])))
+        large_jump=any(abs(change(b,a)) >= 25 for a,b in zip(closes, closes[1:])),
+        **path_quality(ret))
 
 
 def summarize(rows):
@@ -214,6 +217,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             "Missing forward paths are counted as censored, not wins. Fixed 16-session non-overlap per symbol and variant."],
         "splits":{}}
     all_variants = VARIANTS + REGIME_VARIANTS + STRUCTURE_VARIANTS
+    pooled={v:[] for v in all_variants}
     report["structure_research"] = "Exploratory 60-session prior pivot geometry. Close-only levels are proxies. Next-close entry-zone diagnostics are descriptive, not executable fills. Separate OHLC geometry simulation uses frozen signal-day invalidation and resistance."
     report["regime_research"] = "Exploratory ablations of early positioning, using point-in-time futures-stock breadth (not NSE index). Previously inspected holdout is not fresh independent validation for these variants."
     for label,(start,end) in zip(("development","validation","holdout"), splits):
@@ -270,6 +274,8 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                     continue
                 trades[variant].append(dict(symbol=symbol,signal_date=days[i],
                     entry_date=days[i+1],last_date=days[i+16],**result))
+        for v in all_variants:
+            pooled[v].extend(trades[v])
         report["splits"][label]={"from":days[start],"to":days[end-1],
             "variants":{v:dict(**summarize(trades[v]),censored=censored[v],
                 overlapping_skipped=overlap[v]) for v in all_variants},
@@ -285,6 +291,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 completed=len(geometry_execution[v]),
                 mean_net=mean(x["net_return"] for x in geometry_execution[v]) if geometry_execution[v] else None,
                 win_pct=100*mean(x["net_return"]>0 for x in geometry_execution[v]) if geometry_execution[v] else None) for v in STRUCTURE_VARIANTS}}
+    report["statistical_research"]=research_report(days,pooled,cost_pct)
     return report
 
 
