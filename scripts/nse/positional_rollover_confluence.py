@@ -3,7 +3,6 @@
 No inferred transfer of accounts, no unit conversion or directional OI claim.
 Never promote a base-ineligible stock or substitute missing sector evidence.
 """
-from datetime import date
 from math import isfinite
 try:
     from .positional_oi_integrity import continuity
@@ -20,7 +19,7 @@ def post_expiry(days,rows,blocked_dates=()):
     switch=None
     for i in range(len(days)-1,0,-1):
         a,b=rows[i-1],rows[i]
-        if not a or not b:break
+        if not a or not b:return dict(status="MISSING_RETAINED_CONTRACT_HISTORY")
         if a.get("expiry")!=b.get("expiry"):
             switch=i
             break
