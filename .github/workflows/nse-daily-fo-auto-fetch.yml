@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Fetch official NSE F&O UDiFF EOD bhavcopy
-        run: python scripts/nse/fetch_fo_bhavcopy.py
+        run: python scripts/nse/fetch_fo_bhavcopy.py --options-output "$RUNNER_TEMP/stock-options-eod.json"
       - name: Fetch official NSE cash-market delivery and closing-price report
         run: python scripts/nse/fetch_cash_delivery.py
       - name: Build daily banking SMA and delivery snapshot
@@ -38,20 +38,22 @@ jobs:
         run: python scripts/nse/build_nifty50_eod.py
       - name: Build compact full-history rollover metrics
         run: python scripts/nse/build_rollover_history.py
+      - name: Build compact positional sector research snapshot
+        run: python scripts/nse/build_positional_sector.py
+      - name: Build compact stock options sector summary
+        run: python scripts/nse/build_sector_derivatives.py --raw "$RUNNER_TEMP/stock-options-eod.json"
       - name: Commit dated NSE history archive
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/nse-fo-latest.json public/data/nse-fo-history/ public/data/nse-cash-delivery/ public/data/bank-market-daily.json public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json
+          git add public/data/nse-fo-latest.json public/data/nse-fo-history/ public/data/nse-cash-delivery/ public/data/bank-market-daily.json public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json public/data/sector-options-latest.json
           if git diff --cached --quiet; then
             echo "NSE archive is already up to date."
           else
             git commit -m "data: archive NSE F&O bhavcopy [skip ci]"
             git push
           fi
-      - name: Build compact positional sector research snapshot
-        run: python scripts/nse/build_positional_sector.py
-      - name: Refresh official filings and authorized catalyst facts
+      - name: Refresh free broker coverage, official filings and optional authorized facts
         env:
           CATALYST_FACTS_URL: ${{ secrets.CATALYST_FACTS_URL }}
           CATALYST_FACTS_TOKEN: ${{ secrets.CATALYST_FACTS_TOKEN }}
