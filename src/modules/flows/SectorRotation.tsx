@@ -15,12 +15,17 @@ type Snapshot = {
 };
 const signed = (x: number | null | undefined) => x == null || !Number.isFinite(x) ? "—" : (x > 0 ? "+" : "") + x.toFixed(2);
 const percentage = (x: number | null | undefined) => x == null || !Number.isFinite(x) ? "—" : (x * 100).toFixed(0) + "%";
+type CatalystEvent = {symbol:string;kind:string;source:string;source_url:string;published_at:string;metric:string;period:string;unit:string;old:number|string;new:number|string};
+type CatalystSector = {status:string;covered_stocks:number;mapped_stocks:number;positive_stocks:number;negative_stocks:number;mixed_stocks:number;recent_events:CatalystEvent[]};
+type CatalystSnapshot = {asof:string;sectors:Record<string,CatalystSector>;sources:Record<string,{status:string;matched?:number;received?:number}>;discovery_count:number;discovery:{symbol:string;source:string;source_url:string;published_at:string}[]};
 const phases = ["LEADING", "EMERGING", "WEAKENING", "LAGGING", "NEUTRAL"];
 const colors: Record<string,string> = { LEADING: "#16a34a", EMERGING: "#0891b2", WEAKENING: "#d97706", LAGGING: "#dc2626", NEUTRAL: "#64748b" };
 
 export default function SectorRotation() {
   const [data, setData] = useState<Snapshot | null>(null);
   const [status, setStatus] = useState("Loading sector research snapshot…");
+  const [catalysts,setCatalysts] = useState<CatalystSnapshot|null>(null);
+  const [catalystStatus,setCatalystStatus] = useState("Loading catalyst evidence…");
   const [phase, setPhase] = useState("ALL");
   const [order, setOrder] = useState("acceleration");
   useEffect(() => {
@@ -33,6 +38,14 @@ export default function SectorRotation() {
       }).catch(() => { if (!controller.signal.aborted) setStatus("Sector snapshot unavailable. No signal inferred."); });
     return () => controller.abort();
   }, []);
+  useEffect(() => {
+    const controller=new AbortController();
+    fetch("data/sector-catalysts-latest.json",{signal:controller.signal,cache:"no-cache"})
+      .then(r=>{if(!r.ok) throw new Error("Unavailable"); return r.json();})
+      .then((v:CatalystSnapshot)=>{if(!v?.sectors||!v?.sources||!Array.isArray(v.discovery)) throw new Error("Invalid catalyst data");setCatalysts(v);setCatalystStatus("Latest collected snapshot");})
+      .catch(()=>{if(!controller.signal.aborted)setCatalystStatus("Catalyst data unavailable; no directional inference.");});
+    return ()=>controller.abort();
+  },[]);
   const all = Object.entries(data?.sectors ?? {});
   const rows = all.filter(([,x]) => phase === "ALL" || x.phase === phase)
     .sort((a,b) => order === "strength" ? a[1].relative5_rank-b[1].relative5_rank :
@@ -54,8 +67,14 @@ export default function SectorRotation() {
       <label>Phase <select value={phase} onChange={e=>setPhase(e.target.value)}><option>ALL</option>{phases.map(p=><option key={p}>{p}</option>)}</select></label>
       <label>Sort <select value={order} onChange={e=>setOrder(e.target.value)}><option value="acceleration">Emerging momentum</option><option value="strength">Current leadership</option><option value="rank">Rank improvement</option></select></label>
     </div>
-    <div style={{overflowX:"auto"}}><table><thead><tr><th>Sector</th><th>Phase / evidence</th><th>RS rank</th><th>Rank Δ</th><th>3D RS</th><th>5D RS</th><th>10D RS</th><th>20D RS</th><th>Acceleration</th><th>5D breadth</th><th>Above SMA20</th><th>Delivery / coverage</th><th>OI / coverage</th><th>Stocks</th></tr></thead>
-      <tbody>{rows.map(([name,x])=><tr key={name}><td><strong>{name}</strong></td><td><strong style={{color:colors[x.phase]}}>{x.phase}</strong><br/><small>{x.rotation_watch?.replace(/_/g," ") ?? "—"}</small><br/><small>{x.confirmation}</small></td><td>{x.relative5_rank}</td><td>{signed(x.rank_improvement)}</td>{[3,5,10,20].map(h=><td key={h}>{signed(x.relative[String(h)])}</td>)}<td>{signed(x.acceleration)}</td><td>{percentage(x.breadth5)}</td><td>{percentage(x.above20)}</td><td>{percentage(x.delivery_participation)} / {percentage(x.delivery_coverage)}</td><td>{percentage(x.oi_participation)} / {percentage(x.oi_coverage)}</td><td><details><summary>{x.covered}/{x.members}</summary>{x.symbols.join(", ")}</details></td></tr>)}</tbody></table></div>
+    <div style={{overflowX:"auto"}}><table><thead><tr><th>Sector</th><th>Phase / evidence</th><th>RS rank</th><th>Rank Δ</th><th>3D RS</th><th>5D RS</th><th>10D RS</th><th>20D RS</th><th>Acceleration</th><th>5D breadth</th><th>Above SMA20</th><th>Delivery / coverage</th><th>OI / coverage</th><th>Fundamental catalysts</th><th>Stocks</th></tr></thead>
+      <tbody>{rows.map(([name,x])=><tr key={name}><td><strong>{name}</strong></td><td><strong style={{color:colors[x.phase]}}>{x.phase}</strong><br/><small>{x.rotation_watch?.replace(/_/g," ") ?? "—"}</small><br/><small>{x.confirmation}</small></td><td>{x.relative5_rank}</td><td>{signed(x.rank_improvement)}</td>{[3,5,10,20].map(h=><td key={h}>{signed(x.relative[String(h)])}</td>)}<td>{signed(x.acceleration)}</td><td>{percentage(x.breadth5)}</td><td>{percentage(x.above20)}</td><td>{percentage(x.delivery_participation)} / {percentage(x.delivery_coverage)}</td><td>{percentage(x.oi_participation)} / {percentage(x.oi_coverage)}</td><td>{catalysts?.sectors[name] ? <><strong>{catalysts.sectors[name].status.replace(/_/g," ")}</strong><br/><small>+{catalysts.sectors[name].positive_stocks} / −{catalysts.sectors[name].negative_stocks} · {catalysts.sectors[name].covered_stocks}/{catalysts.sectors[name].mapped_stocks} mapped</small></> : "NO VERIFIED EVIDENCE"}</td><td><details><summary>{x.covered}/{x.members}</summary>{x.symbols.join(", ")}</details></td></tr>)}</tbody></table></div>
+    <h3>Foreign Broker & Earnings Catalyst Watch</h3>
+    <p className="muted">{catalystStatus} · Collected: {catalysts?.asof ?? "—"} · Current NIFTY50 stock subset. May contain disclosures after the EOD price snapshot; not included in historical rankings.</p>
+    {catalysts && <><div style={{display:"flex",gap:12,flexWrap:"wrap"}}>{Object.entries(catalysts.sources).map(([k,v])=><span key={k}><strong>{k}</strong>: {v.status}{v.matched!==undefined ? " ("+v.matched+" matched)" : ""}</span>)}</div>
+      {Object.entries(catalysts.sectors).map(([name,x])=><details key={name}><summary>{name}: {x.status.replace(/_/g," ")}</summary><div style={{overflowX:"auto"}}><table><thead><tr><th>Stock</th><th>Source / published</th><th>Metric / period</th><th>Previous → revised</th></tr></thead><tbody>{x.recent_events.map((e,i)=><tr key={i}><td>{e.symbol}</td><td><a href={e.source_url} target="_blank" rel="noreferrer">{e.source}</a><br/>{e.published_at}</td><td>{e.kind} · {e.metric} · {e.period}</td><td>{e.old} → {e.new} {e.unit}</td></tr>)}</tbody></table></div></details>)}
+      <details><summary>Official filing discovery ({catalysts.discovery_count}) — not verified revisions</summary>{catalysts.discovery.map((e,i)=><p key={i}>{e.symbol} · {e.published_at} · <a href={e.source_url} target="_blank" rel="noreferrer">{e.source}</a></p>)}</details></>}
+    <p className="muted">Missing broker access or missing facts are not a neutral or positive rating. Verified revisions are a separate evidence layer, not a calibrated forecast.</p>
     {rows.length===0 && <p className="muted">No sectors with adequate coverage for this view.</p>}
     <p className="muted">RS and acceleration are percentage-point differences versus the eligible stock universe. Rank change compares the current and prior five-session windows using the same cohort. {data?.limitations ?? ""} Neither a phase label nor a supported status is a validated prediction or trade recommendation.</p>
   </section>;
