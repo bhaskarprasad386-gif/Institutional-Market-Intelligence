@@ -1,6 +1,6 @@
 import json,tempfile,unittest
 from pathlib import Path
-from scripts.nse.build_fo_sector_membership import parse,build,persist
+from scripts.nse.build_fo_sector_membership import parse,build,persist,observed_memberships
 NOW="2026-12-13T12:00:00+00:00"
 def csv_data():
     return ("Company Name,Industry,Symbol,Series\n"+"".join(f"Company {i},Sector {i%10},S{i},EQ\n" for i in range(500))).encode()
@@ -24,3 +24,13 @@ class SectorMembershipTests(unittest.TestCase):
             self.assertEqual(y["status"],"UNAVAILABLE")
             persist(root,y)
             self.assertEqual(json.loads((root/"fo-sector-observations"/"2026-12-13.json").read_text())["mapped_count"],2)
+
+    def test_observed_membership_only_after_observation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            data=dict(status="FETCHED",observed_at="2026-12-14T13:30:00+00:00",market_date="2026-12-14",
+                mapped_count=50,stocks=[dict(symbol=f"S{i}",sector="IT") for i in range(50)])
+            persist(root,data)
+            result=observed_memberships(root,["2026-12-11","2026-12-14","2026-12-15","2026-12-22"])
+            self.assertEqual(set(result),{"2026-12-15"})
+            self.assertEqual(len(result["2026-12-15"]),50)
