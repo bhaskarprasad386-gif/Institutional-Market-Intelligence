@@ -40,6 +40,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_positional_*.py" -v
       - name: Backtest complete archived sessions
         run: python scripts/nse/positional_backtest.py --output positional-backtest-report.json
+      - name: Measure historical archive storage footprint without downloading
+        run: python scripts/nse/positional_storage_capacity.py --output historical-storage-capacity.json
       - name: Generate offline historical recovery inventory
         run: python scripts/nse/positional_recovery_plan.py --output historical-recovery-plan.json
       - name: Generate date-specific offline recovery checklist (no acquisition)
@@ -78,6 +80,7 @@ jobs:
           path: |
             positional-backtest-report.json
             historical-recovery-plan.json
+            historical-storage-capacity.json
             historical-recovery-checklist.json
             system-acceptance.json
             sector-rotation-latest.json
