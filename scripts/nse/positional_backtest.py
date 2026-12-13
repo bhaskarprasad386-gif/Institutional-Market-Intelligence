@@ -18,6 +18,7 @@ try:
     from .positional_accumulation import candidates as accumulation_candidates, VARIANTS as ACCUMULATION_VARIANTS
     from .build_fo_sector_membership import observed_memberships
     from .positional_sector_leadlag import report as sector_leadlag_report
+    from .positional_sector_rank import rank_stocks, candidates as ranked_candidates, calibration, VARIANTS as RANK_VARIANTS
     from .positional_sector import snapshot as sector_snapshot, stock_candidates as sector_candidates, forward_outcome, summarize_outcomes, VARIANTS as SECTOR_VARIANTS
     from .positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from .positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
@@ -30,6 +31,7 @@ except ImportError:
     from positional_accumulation import candidates as accumulation_candidates, VARIANTS as ACCUMULATION_VARIANTS
     from build_fo_sector_membership import observed_memberships
     from positional_sector_leadlag import report as sector_leadlag_report
+    from positional_sector_rank import rank_stocks, candidates as ranked_candidates, calibration, VARIANTS as RANK_VARIANTS
     from positional_sector import snapshot as sector_snapshot, stock_candidates as sector_candidates, forward_outcome, summarize_outcomes, VARIANTS as SECTOR_VARIANTS
     from positional_regime import research_candidates, VARIANTS as REGIME_VARIANTS
     from positional_structure import structure_candidates, entry_geometry_at_price, VARIANTS as STRUCTURE_VARIANTS
@@ -230,7 +232,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
             "Signal observations not a capital-constrained portfolio. Thresholds are research hypotheses; no probability calibration.",
             "Missing forward paths are counted as censored, not wins. Fixed 16-session non-overlap per symbol and variant."],
         "splits":{}}
-    all_variants = VARIANTS + REGIME_VARIANTS + STRUCTURE_VARIANTS + OPTION_VARIANTS + VOLATILITY_VARIANTS + ACCUMULATION_VARIANTS + SECTOR_VARIANTS
+    all_variants = VARIANTS + REGIME_VARIANTS + STRUCTURE_VARIANTS + OPTION_VARIANTS + VOLATILITY_VARIANTS + ACCUMULATION_VARIANTS + SECTOR_VARIANTS + RANK_VARIANTS
     option_days=[]
     for i,day in enumerate(days):
         path=root / "nse-options-history" / (day+".json")
@@ -303,10 +305,10 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
         overlap=defaultdict(int)
         execution={v:[] for v in all_variants}
         execution_status={v:defaultdict(int) for v in all_variants}
-        geometry_status={v:defaultdict(int) for v in STRUCTURE_VARIANTS}
-        geometry_source={v:defaultdict(int) for v in STRUCTURE_VARIANTS}
-        geometry_execution={v:[] for v in STRUCTURE_VARIANTS}
-        geometry_execution_status={v:defaultdict(int) for v in STRUCTURE_VARIANTS}
+        geometry_status={v:defaultdict(int) for v in STRUCTURE_VARIANTS + RANK_VARIANTS}
+        geometry_source={v:defaultdict(int) for v in STRUCTURE_VARIANTS + RANK_VARIANTS}
+        geometry_execution={v:[] for v in STRUCTURE_VARIANTS + RANK_VARIANTS}
+        geometry_execution_status={v:defaultdict(int) for v in STRUCTURE_VARIANTS + RANK_VARIANTS}
         blocked={}
         sector_outcomes=[]
         sector_censored=0
@@ -326,9 +328,13 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 accumulation_coverage[k]+=v
             accumulation_coverage["evaluated_sessions"]+=1
             rotations=[]
+            ranked=[]
             if days[i] in sector_days:
                 sectors,features=sector_snapshot(sector_days[days[i]],cash[max(0,i-25):i+1],futures[i-5:i+1])
                 rotations=list(sector_candidates(sectors,features))
+                ranking=rank_stocks(sectors,features,cash[max(0,i-60):i+1],option_days[i] or {},cost_pct)
+                ranked=list(ranked_candidates(ranking))
+                geometry.update({(s,v):g for s,v,g in ranked})
                 sector_evaluated+=bool(sectors)
                 for name,x in sectors.items():
                     a=forward_outcome(x,features,cash[i+1],cash[i+11],cash[i+1:i+12])
@@ -338,7 +344,7 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                         continue
                     sector_outcomes.append(dict(date=days[i],session=i,sector=name,phase=x["phase"],relative5=x["relative"][5],acceleration=x["acceleration"],
                         relative10=a["relative_return"],relative15=b["relative_return"]))
-            for symbol,variant in base + extra + [(s,v) for s,v,_ in structures] + options + vol + accum + rotations:
+            for symbol,variant in base + extra + [(s,v) for s,v,_ in structures] + options + vol + accum + rotations + [(s,v) for s,v,_ in ranked]:
                 key=(symbol,variant)
                 if blocked.get(key,-1)>=i:
                     overlap[variant]+=1
@@ -394,8 +400,9 @@ def run(root=ROOT, cost_pct=.3, stop_pct=2, target_pct=4):
                 ohlc_status=dict(geometry_execution_status[v]),
                 completed=len(geometry_execution[v]),
                 mean_net=mean(x["net_return"] for x in geometry_execution[v]) if geometry_execution[v] else None,
-                win_pct=100*mean(x["net_return"]>0 for x in geometry_execution[v]) if geometry_execution[v] else None) for v in STRUCTURE_VARIANTS}}
+                win_pct=100*mean(x["net_return"]>0 for x in geometry_execution[v]) if geometry_execution[v] else None) for v in STRUCTURE_VARIANTS + RANK_VARIANTS}}
     sector_report["leadlag_research"]=sector_leadlag_report(leadlag_splits)
+    sector_report["probability_research"]=calibration([r for rows in leadlag_splits.values() for r in rows])
     report["sector_rotation_research"]=sector_report
     report["accumulation_research"]["coverage"]=dict(accumulation_coverage)
     report["statistical_research"]=research_report(days,pooled,cost_pct)
