@@ -49,6 +49,8 @@ jobs:
             git commit -m "data: archive NSE F&O bhavcopy [skip ci]"
             git push
           fi
+      - name: Build compact positional sector research snapshot
+        run: python scripts/nse/build_positional_sector.py
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
