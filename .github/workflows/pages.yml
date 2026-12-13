@@ -41,6 +41,8 @@ jobs:
             git commit -m "data: persist verified NIFTY 50 constituent snapshot [skip ci]"
             git push origin HEAD:main
           fi
+      - name: Refresh stock industry classification from public constituent file
+        run: python scripts/nse/build_fo_sector_membership.py
       - name: Build compact positional sector research snapshot
         run: python scripts/nse/build_positional_sector.py
       - name: Refresh official filings and authorized catalyst facts
