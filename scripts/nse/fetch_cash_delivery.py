@@ -86,6 +86,12 @@ def parse_cash_delivery_csv(payload, expected_day):
             "delivery percentage", allow_blank=True
         )
         close = number(pick(raw, "CLOSE_PRICE"), "close price")
+        ohlc = {key: number(pick(raw, field), field, allow_blank=True)
+                for key, field in (("openPrice","OPEN_PRICE"),("highPrice","HIGH_PRICE"),("lowPrice","LOW_PRICE"))}
+        if any(v is not None and v<=0 for v in ohlc.values()):
+            raise ValueError(f"Invalid OHLC for {symbol}")
+        if ohlc["highPrice"] is not None and ohlc["lowPrice"] is not None and ohlc["highPrice"]<ohlc["lowPrice"]:
+            raise ValueError(f"Inverted high/low for {symbol}")
         vwap = number(pick(raw, "AVG_PRICE", "VWAP"), "VWAP", allow_blank=True)
         trades = number(pick(raw, "NO_OF_TRADES"), "number of trades", allow_blank=True)
         if traded < 0 or (delivered is not None and (delivered < 0 or delivered > traded)):
@@ -108,7 +114,7 @@ def parse_cash_delivery_csv(payload, expected_day):
         )
         rows.append({
             "symbol": symbol, "series": series, "tradeDate": trade_date,
-            "closePrice": close, "vwap": vwap, "tradedQuantity": int(traded),
+            "closePrice": close, **ohlc, "vwap": vwap, "tradedQuantity": int(traded),
             "deliveryQuantity": int(delivered) if delivered is not None else None,
             "deliveryQuantityStatus": "AVAILABLE" if delivered is not None else "MISSING",
             "deliveryPct": delivery_pct,

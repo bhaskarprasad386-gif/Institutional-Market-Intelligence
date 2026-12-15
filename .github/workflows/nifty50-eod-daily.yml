@@ -36,6 +36,8 @@ jobs:
         run: python scripts/nse/fetch_nifty50_shareholding.py
       - name: Merge shareholding data into NIFTY 50 EOD matrix
         run: python scripts/nse/build_nifty50_eod.py
+      - name: Refresh official NSE index archive (bounded, resumable)
+        run: python scripts/nse/fetch_positional_indices.py --limit 6 --window 100
       - name: Build Positional RSI Pro research snapshot
         run: python scripts/nse/build_positional_rsi.py
       - name: Validate NIFTY 50 EOD snapshot
@@ -68,7 +70,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/nse-cash-delivery/ public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json public/data/nifty50-shareholding-latest.json public/data/positional-rsi-latest.json
+          git add public/data/nse-cash-delivery/ public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json public/data/nifty50-shareholding-latest.json public/data/positional-rsi-latest.json public/data/nse-index-eod/
           if git diff --cached --quiet; then
             echo "NIFTY 50 EOD data is already current."
           else

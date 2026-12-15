@@ -4,6 +4,8 @@ import datetime as dt
 import json
 from pathlib import Path
 from positional_rsi import evaluate
+from positional_review import validate_calendar, validate_stock
+from fetch_positional_indices import load_indices
 
 DATA=Path("public/data")
 REVIEW=Path("config/positional-rsi-reviewed.json")
@@ -22,21 +24,23 @@ def main():
               "marketDate":asof,"ordersEnabled":False,"mode":"RESEARCH_ONLY",
               "source":"NSE dated cash and futures archives; independently reviewed calendar, index and corporate-action inputs",
               "rows":[],"warnings":[]}
+    coverage=DATA/"nse-index-eod"/"coverage.json"
+    if coverage.exists():
+        try:
+            c=read(coverage)
+            snapshot["warnings"].append(f"Index archive: {c.get('available',0)}/{c.get('expectedCashSessions',0)} sessions; {c.get('status','UNKNOWN')}")
+        except (OSError,ValueError,TypeError):
+            snapshot["warnings"].append("INDEX_COVERAGE_UNREADABLE")
     if not asof or not REVIEW.exists():
         snapshot["warnings"].append("WAITING_FOR_REVIEWED_INPUTS: verified calendar, index mapping and corporate actions required")
         snapshot["rows"]=[{"symbol":s["symbol"],"sector":s.get("sector"),"status":"BLOCKED","reasons":["REVIEW_MANIFEST_MISSING"],"strategies":[]} for s in stocks]
     else:
         try:
             manifest=read(REVIEW)
-            sessions=manifest["sessions"]
-            if sessions!=sorted(set(sessions)) or not manifest.get("calendarSource") or not manifest.get("calendarVerifiedThrough"):
-                raise ValueError("Invalid reviewed trading calendar")
-            week_end=(dt.date.fromisoformat(asof)+dt.timedelta(days=6-dt.date.fromisoformat(asof).weekday())).isoformat()
-            if manifest["calendarVerifiedThrough"]<week_end:
-                raise ValueError("Calendar does not cover full current week")
-            if not manifest.get("indexSource") or not manifest.get("indexVerifiedThrough") or manifest["indexVerifiedThrough"]<asof:
-                raise ValueError("Index source or date not verified")
-            indices=manifest["indices"]
+            sessions=validate_calendar(manifest,[p.stem for p in days],asof)
+            indices=load_indices(sessions,asof)
+            if not indices:
+                snapshot["warnings"].append("INDEX_ARCHIVE_UNAVAILABLE")
             history={s["symbol"]:[] for s in stocks}
             for path in days:
                 p=read(path)
@@ -58,7 +62,7 @@ def main():
             if latest_fo.exists():
                 p=read(latest_fo)
                 futures[p["marketDate"]]=p["rows"]
-            snapshot["rows"]=[evaluate(s,history[s["symbol"]],sessions,indices,manifest["stocks"].get(s["symbol"]),asof,futures) for s in stocks]
+            snapshot["rows"]=[evaluate(s,history[s["symbol"]],sessions,indices,validate_stock(manifest["stocks"].get(s["symbol"]),asof),asof,futures) for s in stocks]
             snapshot["warnings"].append("Research snapshot only; next-open fills and target tracking not yet recorded.")
         except (ValueError,KeyError,TypeError,OSError,IndexError) as exc:
             snapshot["warnings"].append("INPUT_VALIDATION_FAILED: "+str(exc))
