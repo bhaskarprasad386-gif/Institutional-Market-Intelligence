@@ -24,7 +24,7 @@ def main():
     days=sorted(archive.glob("????-??-??.json"))
     asof=days[-1].stem if days else None
     snapshot={"schemaVersion":1,"generatedAt":dt.datetime.now(dt.timezone.utc).isoformat(),
-              "marketDate":asof,"ordersEnabled":False,"mode":"RESEARCH_ONLY",
+              "marketDate":asof,"ordersEnabled":False,"mode":"RESEARCH_ONLY","activationAuthorized":False,"historicalParity":"NOT_CERTIFIED",
               "source":"NSE dated cash and futures archives; independently reviewed calendar, index and corporate-action inputs",
               "rows":[],"warnings":[]}
     coverage=DATA/"nse-index-eod"/"coverage.json"
