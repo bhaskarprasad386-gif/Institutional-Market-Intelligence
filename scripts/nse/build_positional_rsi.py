@@ -5,11 +5,14 @@ import json
 from pathlib import Path
 from positional_rsi import evaluate
 from positional_review import validate_calendar, validate_stock
-from fetch_positional_indices import load_indices
+from fetch_positional_indices import load_indices, atomic
+from backfill_positional_ohlc import overlay, ROOT as OHLC_ROOT
+from positional_trade_ledger import register, track
 
 DATA=Path("public/data")
 REVIEW=Path("config/positional-rsi-reviewed.json")
 OUT=DATA/"positional-rsi-latest.json"
+LEDGER=DATA/"positional-rsi-ledger.json"
 
 def read(p):
     return json.loads(p.read_text(encoding="utf-8"))
@@ -31,6 +34,9 @@ def main():
             snapshot["warnings"].append(f"Index archive: {c.get('available',0)}/{c.get('expectedCashSessions',0)} sessions; {c.get('status','UNKNOWN')}")
         except (OSError,ValueError,TypeError):
             snapshot["warnings"].append("INDEX_COVERAGE_UNREADABLE")
+    previous=read(LEDGER) if LEDGER.exists() else {"schemaVersion":1,"ordersEnabled":False,"entries":{}}
+    # Preserve prior entries on blocked runs; hide stale metrics rather than relabeling them.
+    ledger={**previous,"marketDate":asof,"status":"BLOCKED","tracked":[]}
     if not asof or not REVIEW.exists():
         snapshot["warnings"].append("WAITING_FOR_REVIEWED_INPUTS: verified calendar, index mapping and corporate actions required")
         snapshot["rows"]=[{"symbol":s["symbol"],"sector":s.get("sector"),"status":"BLOCKED","reasons":["REVIEW_MANIFEST_MISSING"],"strategies":[]} for s in stocks]
@@ -41,11 +47,15 @@ def main():
             indices=load_indices(sessions,asof)
             if not indices:
                 snapshot["warnings"].append("INDEX_ARCHIVE_UNAVAILABLE")
-            history={s["symbol"]:[] for s in stocks}
+            symbols={s["symbol"] for s in stocks}|{e["symbol"] for e in previous["entries"].values()}
+            history={s:[] for s in symbols}
             for path in days:
                 p=read(path)
                 if p.get("marketDate")!=path.stem:
                     raise ValueError("Cash archive date mismatch")
+                side=OHLC_ROOT/(path.stem+".json")
+                if side.exists():
+                    p={**p,"rows":overlay(p,read(side),path.stem)}
                 for r in p["rows"]:
                     if r.get("series")=="EQ" and r.get("symbol") in history and r.get("tradeDate")==path.stem:
                         history[r["symbol"]].append(r)
@@ -63,10 +73,14 @@ def main():
                 p=read(latest_fo)
                 futures[p["marketDate"]]=p["rows"]
             snapshot["rows"]=[evaluate(s,history[s["symbol"]],sessions,indices,validate_stock(manifest["stocks"].get(s["symbol"]),asof),asof,futures) for s in stocks]
-            snapshot["warnings"].append("Research snapshot only; next-open fills and target tracking not yet recorded.")
+            entries=register(previous,snapshot)
+            tracked=[track(e,history.get(e["symbol"],[]),sessions,validate_stock(manifest["stocks"].get(e["symbol"]),asof),asof) for e in entries.values()]
+            ledger={"schemaVersion":1,"ordersEnabled":False,"marketDate":asof,"status":"RESEARCH_ONLY","entries":entries,"tracked":tracked}
+            snapshot["warnings"].append("Simulated next NSE open; not an actual trade fill. Historical parity not yet certified.")
         except (ValueError,KeyError,TypeError,OSError,IndexError) as exc:
             snapshot["warnings"].append("INPUT_VALIDATION_FAILED: "+str(exc))
             snapshot["rows"]=[{"symbol":s["symbol"],"sector":s.get("sector"),"status":"BLOCKED","reasons":["INPUT_VALIDATION_FAILED"],"strategies":[]} for s in stocks]
+    atomic(LEDGER,ledger)
     OUT.parent.mkdir(parents=True,exist_ok=True)
     temporary=OUT.with_suffix(".tmp")
     temporary.write_text(json.dumps(snapshot,allow_nan=False,separators=(",",":")),encoding="utf-8")
