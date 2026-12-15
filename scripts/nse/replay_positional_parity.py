@@ -14,6 +14,7 @@ from collections import Counter
 from pathlib import Path
 from positional_rsi import evaluate, LEGACY_ENGINES, RESEARCH_ENGINES, RSI35_ENGINES
 from positional_trade_ledger import track
+from positional_benchmark import annotate_horizon
 from positional_review import validate_stock
 from fetch_positional_indices import atomic
 
@@ -131,9 +132,10 @@ def replay(bundle,start,end,asof,engines=ENGINES):
                 # Tracking receives only the exact next scheduled open; target
                 # observations are cut off at the requested historical asof.
                 t=track({"symbol":sym,"confirmationDate":d},history,sessions,final_review,asof)
+                horizons={h:annotate_horizon(t.get(h),t.get("entryDate"),bundle.get("benchmarkOpens",{}),bundle["indices"].get("NIFTY 50",{}),sessions) for h in ("sixMonths","oneYear")}
                 observed[k]={"entryDate":t.get("entryDate"),"entryPrice":t.get("simulatedEntryPrice"),
                              "rsi":m["rsi"],"targets":t.get("oneYear",{}).get("targets",{}),
-                             "trackingStatus":t["status"],"sixMonths":t.get("sixMonths"),"oneYear":t.get("oneYear"),"rs":m.get("rs",{})}
+                             "trackingStatus":t["status"],"sixMonths":horizons["sixMonths"],"oneYear":horizons["oneYear"],"rs":m.get("rs",{})}
     return observed,coverage,dict(counts)
 
 def compare(expected,observed,coverage,counts,rsi_tol=.01,price_tol=.01):

@@ -159,8 +159,11 @@ def import_history(root,universe,asof,first=None):
         if name=="NIFTY 50" and v.get("open") is not None:
             opens[d]=v["open"]
     futures=defaultdict(list)
-    for (_,d,_),v in sorted(fo.items()):
-        futures[d].append(v)
+    # Do not silently choose a farther contract when a nearer contract was quarantined.
+    blocked_pairs={(s,d) for s,d,_ in bad_fo}
+    for (s,d,_),v in sorted(fo.items()):
+        if (s,d) not in blocked_pairs:
+            futures[d].append(v)
     coverage={"cashSessions":len(observed),"benchmarkSessions":len(indices.get("NIFTY 50",{})),
               "futuresSessions":len(futures),"cashRows":len(cash),"indexRows":len(idx),"futuresRows":len(fo),
               "cashConflicts":[list(k) for k in sorted(bad_cash)],

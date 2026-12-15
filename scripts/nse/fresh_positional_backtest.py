@@ -19,7 +19,7 @@ def summarize(observed,asof):
         for horizon in ("sixMonths","oneYear"):
             targets={}
             for n in ("10","20","30"):
-                counts=Counter(); mature=Counter(); durations=[]; returns=[]
+                counts=Counter(); mature=Counter(); durations=[]; returns=[]; excess=[]; loss_at_exit=0; failed_returns=[]; failed_recovery=0; failed_recovery_unknown=0
                 for _,v in trades:
                     h=v.get(horizon)
                     status=(h or {}).get("targets",{}).get(n,{}).get("status")
@@ -29,6 +29,17 @@ def summarize(observed,asof):
                         mature[category]+=1
                     if category=="WIN":
                         durations.append(h["targets"][n]["calendarDays"])
+                    if h and category in ("WIN","FAIL"):
+                        target=h["targets"][n]
+                        if target.get("excessReturnPct") is not None:
+                            excess.append(target["excessReturnPct"])
+                    if category=="FAIL" and h.get("lastReturnPct") is not None:
+                        failed_returns.append(h["lastReturnPct"])
+                        loss_at_exit+=int(h["lastReturnPct"]<0)
+                        if h.get("firstLaterHighAtCost") or h.get("firstLaterCloseAtCost"):
+                            failed_recovery+=1
+                        elif not h.get("intradayCoverageComplete"):
+                            failed_recovery_unknown+=1
                     if h and h.get("lastReturnPct") is not None and h["status"]=="MATURED":
                         returns.append(h["lastReturnPct"])
                 decided=counts["WIN"]+counts["FAIL"]
@@ -39,7 +50,12 @@ def summarize(observed,asof):
                             "matureWin":mature["WIN"],"matureFail":mature["FAIL"],"matureReview":mature["REVIEW"],
                             "matureAccuracyPct":100*mature["WIN"]/mature_decided if mature_decided else None,
                             "medianDaysToHit":statistics.median(durations) if durations else None,
-                            "medianMatureHorizonReturnPct":statistics.median(returns) if returns else None}
+                            "medianMatureHorizonReturnPct":statistics.median(returns) if returns else None,
+                            "decidedBenchmarkCoverage":len(excess),"decidedOutperformedBenchmark":sum(x>0 for x in excess),
+                            "medianExcessReturnPct":statistics.median(excess) if excess else None,
+                            "failedTargetLossAtDeadline":loss_at_exit,"failedTargetReturnsObserved":len(failed_returns),
+                            "failedTargetMedianReturnPct":statistics.median(failed_returns) if failed_returns else None,
+                            "failedTargetLaterCostTouch":failed_recovery,"failedTargetCostTouchUnknown":failed_recovery_unknown}
             horizons[horizon]=targets
         result[engine]={"signals":len(trades),"distinctStocks":len({k[1] for k,_ in trades}),
                         "entriesWithPrice":sum(v.get("entryPrice") is not None for _,v in trades),

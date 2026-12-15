@@ -58,7 +58,8 @@ def path_metrics(rows, entry_date, entry_price, actions, end, asof):
         returns.append(ret);last=date
         for n in (10,20,30):
             if n not in hits and ret+1e-9>=n:
-                hits[n]={"date":date,"returnPct":ret,"calendarDays":(dt.date.fromisoformat(date)-dt.date.fromisoformat(entry_date)).days}
+                hits[n]={"date":date,"returnPct":ret,"calendarDays":(dt.date.fromisoformat(date)-dt.date.fromisoformat(entry_date)).days,
+                         "minimumCloseReturnPctThroughHit":min(returns)}
         if date>entry_date and ret>=-1e-9 and first_close is None:
             first_close=date
         try:
