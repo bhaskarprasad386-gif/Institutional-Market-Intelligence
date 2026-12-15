@@ -4,6 +4,33 @@ import datetime as dt
 import math
 from collections import defaultdict
 
+# The original five engines are frozen for legacy parity. New RSI35 variants
+# are experimental and must be evaluated against the same data and horizons.
+LEGACY_ENGINES=("RSI30_WATCH","RSI30_RS20","RSI30_RS5_RS20","RSI30_RS20_RS60","RSI_SUPPORT_SC_RS20")
+RSI35_ENGINES=("RSI35_WATCH","RSI35_RS20","RSI35_RS5_RS20","RSI35_RS20_RS60","RSI35_SUPPORT_SC_RS20")
+RESEARCH_ENGINES=LEGACY_ENGINES+RSI35_ENGINES
+WATCH_ENGINES=frozenset(("RSI30_WATCH","RSI35_WATCH"))
+
+def threshold_crossed(previous,current,threshold):
+    """A completed weekly downward crossing; exact unrounded RSI."""
+    return previous>=threshold and current<threshold
+
+def weekly_engine_matches(previous,current,rs):
+    result=[]
+    for level in (30,35):
+        if not threshold_crossed(previous,current,level):
+            continue
+        prefix=f"RSI{level}_"
+        result.append((prefix+"WATCH",level))
+        if rs.get("20") is not None and rs["20"]>0:
+            result.append((prefix+"RS20",level))
+            if rs.get("5") is not None and rs["5"]>0:
+                result.append((prefix+"RS5_RS20",level))
+            if rs.get("60") is not None and rs["60"]>0:
+                result.append((prefix+"RS20_RS60",level))
+    return result
+
+
 def day(s):
     return dt.date.fromisoformat(s)
 
@@ -73,7 +100,7 @@ def relative_strength(index, benchmark, sessions, date, n):
     return 100*(positive(index[date])/positive(index[first])-positive(benchmark[date])/positive(benchmark[first]))
 
 def crossing_levels(prev, curr):
-    return [n for n in (40,30,25) if prev>=n and curr<n]
+    return [n for n in (40,30,25) if threshold_crossed(prev,curr,n)]
 
 def monthly_support(rows, sessions, signal):
     d=day(signal)
@@ -156,15 +183,9 @@ def evaluate(stock, raw, sessions, indices, review, asof, futures):
                     "confirmationDate":asof,"rsiLevel":level,"rsi":series[signal],
                     "rs":rs,"entryPolicy":"NEXT_SESSION_OPEN_UNFILLED",
                     "signalId":f"{symbol}:{signal}:{level}:{engine}"})
-        if latest==asof and 30 in crossing_levels(series[weeks[-2]],series[latest]):
-            add("RSI30_WATCH",latest,30,result["rs"])
-            rs=result["rs"]
-            if pos(rs,20):
-                add("RSI30_RS20",latest,30,rs)
-                if pos(rs,5):
-                    add("RSI30_RS5_RS20",latest,30,rs)
-                if pos(rs,60):
-                    add("RSI30_RS20_RS60",latest,30,rs)
+        if latest==asof:
+            for name,level in weekly_engine_matches(series[weeks[-2]],series[latest],result["rs"]):
+                add(name,latest,level,result["rs"])
         # Delayed short covering: up to 20 sessions from next session after signal.
         # Do not repeat a setup already confirmed by a previous covering observation.
         for i, signal in enumerate(weeks[15:],15):
@@ -172,7 +193,8 @@ def evaluate(stock, raw, sessions, indices, review, asof, futures):
             if not 1<=elapsed<=20:
                 continue
             levels=crossing_levels(series[weeks[i-1]],series[signal])
-            if not levels or not monthly_support(rows,dates,signal):
+            cross35=threshold_crossed(series[weeks[i-1]],series[signal],35)
+            if not (levels or cross35) or not monthly_support(rows,dates,signal):
                 continue
             window=[s for s in dates if signal<s<=asof]
             if any(s not in futures or dates[dates.index(s)-1] not in futures for s in window):
@@ -181,13 +203,21 @@ def evaluate(stock, raw, sessions, indices, review, asof, futures):
             first=next((s for s in window if short_covering(futures[s],futures[dates[dates.index(s)-1]],symbol,s,dates[dates.index(s)-1])),None)
             if first==asof and pos(result["rs"],20):
                 # One crossing event, highest threshold first, retain actual level.
-                add("RSI_SUPPORT_SC_RS20",signal,max(levels),result["rs"])
+                if levels:
+                    add("RSI_SUPPORT_SC_RS20",signal,max(levels),result["rs"])
+                if cross35:
+                    add("RSI35_SUPPORT_SC_RS20",signal,35,result["rs"])
         result["strategies"]=sorted(set(m["strategy"] for m in result["matches"]))
         if any(s is None for s in result["rs"].values()):
             result["reasons"].append("SECTOR_INDEX_HISTORY_INCOMPLETE")
-        result["status"]="SETUP" if any(x!="RSI30_WATCH" for x in result["strategies"]) else ("WATCH" if result["strategies"] else "NO_SETUP")
+        result["experimentalStrategies"]=[x for x in result["strategies"] if x in RSI35_ENGINES]
+        result["status"]="SETUP" if any(x not in WATCH_ENGINES for x in result["strategies"]) else ("WATCH" if result["strategies"] else "NO_SETUP")
         if result["reasons"] and result["status"]=="NO_SETUP":
             result["status"]="PARTIAL"
     except (ValueError,KeyError,TypeError,IndexError,ZeroDivisionError) as exc:
         result["reasons"].append(str(exc))
+        result["status"]="BLOCKED"
+        result["strategies"]=[]
+        result["matches"]=[]
+        result["experimentalStrategies"]=[]
     return result

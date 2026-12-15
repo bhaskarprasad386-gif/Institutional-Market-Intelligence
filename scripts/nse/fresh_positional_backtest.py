@@ -6,7 +6,9 @@ import json
 import statistics
 from collections import Counter
 from pathlib import Path
-from replay_positional_parity import replay,ENGINES,iso
+from replay_positional_parity import replay,iso
+from positional_rsi import RESEARCH_ENGINES, LEGACY_ENGINES, RSI35_ENGINES
+ENGINES=RESEARCH_ENGINES
 from fetch_positional_indices import atomic
 
 def summarize(observed,asof):
@@ -44,6 +46,24 @@ def summarize(observed,asof):
                         "horizons":horizons}
     return result
 
+def compare_threshold_families(observed,asof):
+    """Compare like-for-like weekly families and explicitly label mixed support thresholds."""
+    comparisons=[]
+    for old,new in zip(LEGACY_ENGINES,RSI35_ENGINES):
+        a={k[1:4] for k in observed if k[0]==old}
+        b={k[1:4] for k in observed if k[0]==new}
+        groups={"shared":a&b,"legacyOnly":a-b,"rsi35Only":b-a}
+        counts={n:len(v) for n,v in groups.items()}
+        cohort={}
+        for name,keys in groups.items():
+            subset={k:v for k,v in observed.items() if k[0] in (old,new) and k[1:4] in keys}
+            summary=summarize(subset,asof)
+            cohort[name]={old:summary[old],new:summary[new]}
+        comparisons.append({"legacy":old,"rsi35":new,"legacySignals":len(a),"rsi35Signals":len(b),
+                            "overlapBySymbolSignalConfirmation":counts,"cohorts":cohort,
+                            "comparisonType":"MIXED_40_30_25_VS_35" if old==LEGACY_ENGINES[-1] else "LIKE_FOR_LIKE"})
+    return comparisons
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--bundle",required=True,type=Path)
@@ -58,14 +78,14 @@ def main():
     bundle=json.loads(raw)
     if bundle.get("asof")!=a.asof or bundle.get("requestedFrom")!=a.start:
         raise SystemExit("Bundle scope mismatch; rebuild for requested dates")
-    obs,cov,counts=replay(bundle,a.start,a.through,a.asof)
+    obs,cov,counts=replay(bundle,a.start,a.through,a.asof,engines=ENGINES)
     reasons=Counter(reason for x in cov.values() for reason in x.get("reasons",[]))
     rows=[{"strategy":k[0],"symbol":k[1],"signalDate":k[2],"confirmationDate":k[3],"rsiLevel":k[4],**v}
           for k,v in sorted(obs.items())]
     output={"status":"UNCERTIFIED_RESEARCH","activationAuthorized":False,"ordersEnabled":False,
             "from":a.start,"through":a.through,"asof":a.asof,"universeMode":bundle["universeMode"],
             "bundleSha256":hashlib.sha256(raw).hexdigest(),"coverage":counts,"coverageReasons":dict(reasons),
-            "inputCoverage":bundle.get("coverage"),"strategies":summarize(obs,a.asof),"rows":rows,
+            "inputCoverage":bundle.get("coverage"),"strategies":summarize(obs,a.asof),"thresholdComparison":compare_threshold_families(obs,a.asof),"rows":rows,
             "limitations":["fixed universe; overlapping signals across engines are not independent trades",
                            "gross price return; no costs/dividends","missing data and reviews excluded from decided accuracy",
                            "not an independently verified historical membership or production parity result"]}

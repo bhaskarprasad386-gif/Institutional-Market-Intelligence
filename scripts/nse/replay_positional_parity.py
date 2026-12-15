@@ -12,12 +12,12 @@ import json
 import math
 from collections import Counter
 from pathlib import Path
-from positional_rsi import evaluate
+from positional_rsi import evaluate, LEGACY_ENGINES, RESEARCH_ENGINES
 from positional_trade_ledger import track
 from positional_review import validate_stock
 from fetch_positional_indices import atomic
 
-ENGINES=("RSI30_WATCH","RSI30_RS20","RSI30_RS5_RS20","RSI30_RS20_RS60","RSI_SUPPORT_SC_RS20")
+ENGINES=LEGACY_ENGINES
 TARGETS=("10","20","30")
 
 def iso(x):
@@ -76,7 +76,9 @@ def reference(path):
         raise ValueError("reference missing complete 10/20/30 target rows")
     return rows
 
-def replay(bundle,start,end,asof):
+def replay(bundle,start,end,asof,engines=ENGINES):
+    if not engines or not set(engines)<=set(RESEARCH_ENGINES):
+        raise ValueError("unknown replay engine scope")
     sessions=bundle["sessions"]
     if sessions!=sorted(set(sessions)) or not sessions:
         raise ValueError("invalid session order")
@@ -121,6 +123,8 @@ def replay(bundle,start,end,asof):
             if status=="BLOCKED":
                 continue
             for m in result.get("matches",[]):
+                if m["strategy"] not in engines:
+                    continue
                 k=key(m["strategy"],sym,m["signalDate"],m["confirmationDate"],m["rsiLevel"])
                 if k in observed:
                     raise ValueError("duplicate replay key")
