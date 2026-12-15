@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Fresh research replay independent of old signal list, with honest denominators."""
+import argparse
+import hashlib
+import json
+import statistics
+from collections import Counter
+from pathlib import Path
+from replay_positional_parity import replay,ENGINES,iso
+from fetch_positional_indices import atomic
+
+def summarize(observed,asof):
+    result={}
+    for engine in ENGINES:
+        trades=[(k,v) for k,v in observed.items() if k[0]==engine]
+        horizons={}
+        for horizon in ("sixMonths","oneYear"):
+            targets={}
+            for n in ("10","20","30"):
+                counts=Counter(); mature=Counter(); durations=[]; returns=[]
+                for _,v in trades:
+                    h=v.get(horizon)
+                    status=(h or {}).get("targets",{}).get(n,{}).get("status")
+                    category={"HIT":"WIN","NOT_HIT":"FAIL","PENDING":"PENDING"}.get(status,"REVIEW")
+                    counts[category]+=1
+                    if h and h["deadline"]<=asof:
+                        mature[category]+=1
+                    if category=="WIN":
+                        durations.append(h["targets"][n]["calendarDays"])
+                    if h and h.get("lastReturnPct") is not None and h["status"]=="MATURED":
+                        returns.append(h["lastReturnPct"])
+                decided=counts["WIN"]+counts["FAIL"]
+                mature_decided=mature["WIN"]+mature["FAIL"]
+                targets[n]={"win":counts["WIN"],"fail":counts["FAIL"],"pending":counts["PENDING"],"review":counts["REVIEW"],
+                            "decidedAccuracyPct":100*counts["WIN"]/decided if decided else None,
+                            "allSignalHitPct":100*counts["WIN"]/len(trades) if trades else None,
+                            "matureWin":mature["WIN"],"matureFail":mature["FAIL"],"matureReview":mature["REVIEW"],
+                            "matureAccuracyPct":100*mature["WIN"]/mature_decided if mature_decided else None,
+                            "medianDaysToHit":statistics.median(durations) if durations else None,
+                            "medianMatureHorizonReturnPct":statistics.median(returns) if returns else None}
+            horizons[horizon]=targets
+        result[engine]={"signals":len(trades),"distinctStocks":len({k[1] for k,_ in trades}),
+                        "entriesWithPrice":sum(v.get("entryPrice") is not None for _,v in trades),
+                        "horizons":horizons}
+    return result
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--bundle",required=True,type=Path)
+    p.add_argument("--from",dest="start",required=True,type=iso)
+    p.add_argument("--through",required=True,type=iso)
+    p.add_argument("--asof",required=True,type=iso)
+    p.add_argument("--output",required=True,type=Path)
+    a=p.parse_args()
+    if "public" in a.output.resolve().parts:
+        raise SystemExit("Do not publish uncertified research output")
+    raw=a.bundle.read_bytes()
+    bundle=json.loads(raw)
+    if bundle.get("asof")!=a.asof or bundle.get("requestedFrom")!=a.start:
+        raise SystemExit("Bundle scope mismatch; rebuild for requested dates")
+    obs,cov,counts=replay(bundle,a.start,a.through,a.asof)
+    reasons=Counter(reason for x in cov.values() for reason in x.get("reasons",[]))
+    rows=[{"strategy":k[0],"symbol":k[1],"signalDate":k[2],"confirmationDate":k[3],"rsiLevel":k[4],**v}
+          for k,v in sorted(obs.items())]
+    output={"status":"UNCERTIFIED_RESEARCH","activationAuthorized":False,"ordersEnabled":False,
+            "from":a.start,"through":a.through,"asof":a.asof,"universeMode":bundle["universeMode"],
+            "bundleSha256":hashlib.sha256(raw).hexdigest(),"coverage":counts,"coverageReasons":dict(reasons),
+            "inputCoverage":bundle.get("coverage"),"strategies":summarize(obs,a.asof),"rows":rows,
+            "limitations":["fixed universe; overlapping signals across engines are not independent trades",
+                           "gross price return; no costs/dividends","missing data and reviews excluded from decided accuracy",
+                           "not an independently verified historical membership or production parity result"]}
+    atomic(a.output,output)
+    print(json.dumps(output["strategies"],indent=2))
+
+if __name__=="__main__":
+    main()

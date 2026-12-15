@@ -103,7 +103,7 @@ def replay(bundle,start,end,asof):
         review=bundle["review"].get(sym)
         final_review=validate_stock(review,asof)
         cursor=0
-        for d in sessions:
+        for i,d in enumerate(sessions):
             if d>end:
                 break
             while cursor<len(history) and history[cursor]["tradeDate"]<=d:
@@ -112,7 +112,6 @@ def replay(bundle,start,end,asof):
                 continue
             # Only sessions with a next known entry inside the audit cutoff
             # belong to the historical trade comparison.
-            i=sessions.index(d)
             if i+1>=len(sessions) or sessions[i+1]>asof:
                 continue
             result=evaluate(stock,history[:cursor],sessions,bundle["indices"],validate_stock(review,d),d,bundle.get("futures",{}))
@@ -130,7 +129,7 @@ def replay(bundle,start,end,asof):
                 t=track({"symbol":sym,"confirmationDate":d},history,sessions,final_review,asof)
                 observed[k]={"entryDate":t.get("entryDate"),"entryPrice":t.get("simulatedEntryPrice"),
                              "rsi":m["rsi"],"targets":t.get("oneYear",{}).get("targets",{}),
-                             "trackingStatus":t["status"]}
+                             "trackingStatus":t["status"],"sixMonths":t.get("sixMonths"),"oneYear":t.get("oneYear"),"rs":m.get("rs",{})}
     return observed,coverage,dict(counts)
 
 def compare(expected,observed,coverage,counts,rsi_tol=.01,price_tol=.01):
