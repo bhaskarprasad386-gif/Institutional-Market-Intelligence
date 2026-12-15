@@ -44,3 +44,20 @@ class Rsi35Tests(unittest.TestCase):
         x=compare_threshold_families(obs,"2026-12-11")[1]
         self.assertEqual(x["overlapBySymbolSignalConfirmation"],{"shared":1,"legacyOnly":0,"rsi35Only":1})
         self.assertEqual(x["cohorts"]["rsi35Only"][new]["signals"],1)
+
+    def test_actual_evaluate_scope_and_week_completion(self):
+        from unittest.mock import patch
+        from datetime import date,timedelta
+        from positional_rsi import evaluate
+        start=date(2025,1,3)
+        dates=[(start+timedelta(weeks=i)).isoformat() for i in range(70)]
+        asof=dates[-2]
+        cash=[{"tradeDate":d,"closePrice":100} for d in dates[:-1]]
+        review={"source":"test","verifiedFrom":dates[0],"verifiedThrough":asof,"sectorIndex":"SECTOR","actions":[]}
+        indices={"NIFTY 50":{d:100 for d in dates},"SECTOR":{d:100+i for i,d in enumerate(dates)}}
+        with patch("positional_rsi.wilder",return_value=[50]*53+[36,34]):
+            a=evaluate({"symbol":"X"},cash,dates,indices,review,asof,{})
+            b=evaluate({"symbol":"X"},cash,dates,indices,review,asof,{},include_rsi35=False)
+        self.assertIn("RSI35_RS20",a["strategies"])
+        self.assertFalse(any(s.startswith("RSI35_") for s in b["strategies"]))
+        self.assertEqual(b["status"],"NO_SETUP")

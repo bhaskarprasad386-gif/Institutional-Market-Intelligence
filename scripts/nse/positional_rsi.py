@@ -140,7 +140,7 @@ def short_covering(current, previous, symbol, date, prior_date):
     except (ValueError,KeyError,TypeError):
         return False
 
-def evaluate(stock, raw, sessions, indices, review, asof, futures):
+def evaluate(stock, raw, sessions, indices, review, asof, futures, *, include_rsi35=True):
     symbol=stock["symbol"]
     result={"symbol":symbol,"sector":stock.get("sector"),"status":"BLOCKED","reasons":[],
             "marketDate":asof,"strategies":[],"matches":[],"ordersEnabled":False}
@@ -185,7 +185,8 @@ def evaluate(stock, raw, sessions, indices, review, asof, futures):
                     "signalId":f"{symbol}:{signal}:{level}:{engine}"})
         if latest==asof:
             for name,level in weekly_engine_matches(series[weeks[-2]],series[latest],result["rs"]):
-                add(name,latest,level,result["rs"])
+                if level!=35 or include_rsi35:
+                    add(name,latest,level,result["rs"])
         # Delayed short covering: up to 20 sessions from next session after signal.
         # Do not repeat a setup already confirmed by a previous covering observation.
         for i, signal in enumerate(weeks[15:],15):
@@ -193,7 +194,7 @@ def evaluate(stock, raw, sessions, indices, review, asof, futures):
             if not 1<=elapsed<=20:
                 continue
             levels=crossing_levels(series[weeks[i-1]],series[signal])
-            cross35=threshold_crossed(series[weeks[i-1]],series[signal],35)
+            cross35=include_rsi35 and threshold_crossed(series[weeks[i-1]],series[signal],35)
             if not (levels or cross35) or not monthly_support(rows,dates,signal):
                 continue
             window=[s for s in dates if signal<s<=asof]
