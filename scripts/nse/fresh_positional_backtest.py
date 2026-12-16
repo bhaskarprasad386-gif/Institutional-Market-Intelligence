@@ -49,6 +49,16 @@ def research_readiness(target, *, min_decided=30, min_mature_coverage=80, min_un
             "minDecidedSample":min_decided,"minMatureDecidedCoveragePct":min_mature_coverage,
             "minUniqueStocks":min_unique_stocks,"minConfirmationDates":min_confirmation_dates}
 
+def horizon_readiness_matrix(strategies):
+    """Expose all six research gates for each strategy; never rank unready strategies."""
+    result={}
+    for name, data in strategies.items():
+        horizons={}
+        for horizon, targets in data["horizons"].items():
+            horizons[horizon]={target:values["researchReadiness"] for target,values in targets.items()}
+        result[name]=horizons
+    return result
+
 def summarize(observed,asof):
     result={}
     for engine in ENGINES:
@@ -160,11 +170,12 @@ def main():
     reasons=Counter(reason for x in cov.values() for reason in x.get("reasons",[]))
     rows=[{"strategy":k[0],"symbol":k[1],"signalDate":k[2],"confirmationDate":k[3],"rsiLevel":k[4],**v}
           for k,v in sorted(obs.items())]
+    strategies=summarize(obs,a.asof)
     output={"status":"UNCERTIFIED_RESEARCH","activationAuthorized":False,"ordersEnabled":False,
             "from":a.start,"through":a.through,"asof":a.asof,"universeMode":bundle["universeMode"],
             "bundleSha256":hashlib.sha256(raw).hexdigest(),"coverage":counts,"coverageReasons":dict(reasons),
             "inputCoverage":bundle.get("coverage"),"signalIndependence":cohort_independence(obs),
-            "strategies":summarize(obs,a.asof),"thresholdComparison":compare_threshold_families(obs,a.asof),"tripleRSComparison":compare_triple_rs(obs,a.asof),"rows":rows,
+            "strategies":strategies,"readinessMatrix":horizon_readiness_matrix(strategies),"thresholdComparison":compare_threshold_families(obs,a.asof),"tripleRSComparison":compare_triple_rs(obs,a.asof),"rows":rows,
             "limitations":["fixed universe; overlapping signals across engines are not independent trades",
                            "same stock across different dates may also be statistically dependent",
                            "gross price return; no costs/dividends","missing data and reviews excluded from decided accuracy",
