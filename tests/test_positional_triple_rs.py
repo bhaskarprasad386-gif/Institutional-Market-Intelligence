@@ -26,6 +26,17 @@ class TripleRSResearchTests(unittest.TestCase):
             self.assertIn(("RSI30_RS5_RS20", 30), got)
             self.assertFalse(any("RS5_RS20_RS60" in name for name, _ in got))
 
+    def test_nonfinite_rsi_and_rs_fail_closed(self):
+        valid = {"5": 1.0, "20": 1.0, "60": 1.0}
+        for invalid in (float("nan"), float("inf"), float("-inf"), None, True):
+            self.assertEqual([], weekly_engine_matches(invalid, 29, valid))
+            self.assertEqual([], weekly_engine_matches(40, invalid, valid))
+            for window in ("5", "20", "60"):
+                rs = dict(valid)
+                rs[window] = invalid
+                got = weekly_engine_matches(40, 29, rs)
+                self.assertFalse(any("RS5_RS20_RS60" in name for name, _ in got))
+
     def test_crossing_and_registry(self):
         self.assertEqual([], weekly_engine_matches(29, 28, {"5": 1, "20": 1, "60": 1}))
         self.assertEqual([], weekly_engine_matches(36, 35, {"5": 1, "20": 1, "60": 1}))
