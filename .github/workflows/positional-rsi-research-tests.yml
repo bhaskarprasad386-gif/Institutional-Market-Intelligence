@@ -1,0 +1,33 @@
+name: Positional RSI Research Tests
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/nse/**'
+      - 'tests/test_positional_*.py'
+      - '.github/workflows/positional-rsi-research-tests.yml'
+  push:
+    branches:
+      - feature/positional-rsi-pro
+    paths:
+      - 'scripts/nse/**'
+      - 'tests/test_positional_*.py'
+      - '.github/workflows/positional-rsi-research-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-research-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile scanner and replay modules
+        run: python -m compileall -q scripts/nse tests
+      - name: Run offline positional regression tests
+        run: python -m unittest discover -s tests -p 'test_positional_*.py' -v
