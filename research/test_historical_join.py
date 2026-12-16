@@ -37,6 +37,13 @@ class HistoricalJoinTests(unittest.TestCase):
         x=self.run_join(bench_date="2026-01-02")
         self.assertFalse(x["eligible"])
         self.assertEqual(x["rejected"]["missing_benchmark"],1)
+    def test_missing_stock_fails_closed(self):
+        stock=self.csv("stock.csv",["date","symbol","open","high","low","close","adjusted"],[])
+        bench=self.csv("bench.csv",["date","close"],[{"date":"2026-01-01","close":22000}])
+        result=join_archive(self.archive,stock,bench,symbol="ABC",
+                            adjustment_source="verified",benchmark_source="index",min_sessions=1)
+        self.assertFalse(result["eligible"])
+        self.assertIn("INCOMPLETE_ARCHIVE_COVERAGE",result["quality_errors"])
     def test_close_archive_not_used_as_adjusted_close(self):
         x=self.run_join()
         self.assertEqual(x["rows"][0]["close"],"105")
