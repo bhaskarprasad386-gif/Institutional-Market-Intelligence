@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "nse"))
 from positional_rsi import weekly_engine_matches, RESEARCH_ENGINES
 from fresh_positional_backtest import compare_triple_rs
 from replay_positional_parity import key
+from positional_trade_ledger import register
 
 class TripleRSResearchTests(unittest.TestCase):
     def test_all_three_positive(self):
@@ -30,6 +31,17 @@ class TripleRSResearchTests(unittest.TestCase):
         self.assertEqual([], weekly_engine_matches(36, 35, {"5": 1, "20": 1, "60": 1}))
         self.assertIn("RSI30_RS5_RS20_RS60", RESEARCH_ENGINES)
         self.assertIn("RSI35_RS5_RS20_RS60", RESEARCH_ENGINES)
+
+    def test_forward_ledger_marks_rsi30_triple_experimental(self):
+        d = "2026-12-11"
+        match = {"strategy": "RSI30_RS5_RS20_RS60",
+                 "confirmationDate": d, "signalId": "X:" + d + ":30:triple"}
+        previous = {"schemaVersion": 1, "ordersEnabled": False, "entries": {}}
+        entries = register(previous, {"marketDate": d,
+                                     "rows": [{"symbol": "X", "status": "SETUP", "matches": [match]}]})
+        row = entries["X:" + d]
+        self.assertEqual(row["experimentalStrategies"], ["RSI30_RS5_RS20_RS60"])
+        self.assertIs(row["ordersEnabled"], False)
 
     def test_replay_cohort_overlap(self):
         d = "2026-01-02"
