@@ -3,7 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "nse"))
-from fresh_positional_backtest import wilson_lower_pct, summarize, cohort_independence, research_readiness
+from fresh_positional_backtest import wilson_lower_pct, summarize, cohort_independence, research_readiness, horizon_readiness_matrix
 from positional_rsi import TRIPLE_RS_ENGINES
 from replay_positional_parity import key
 
@@ -48,6 +48,14 @@ class PositionalRiskStatisticsTests(unittest.TestCase):
                  "review":0,"matureReview":0}
         self.assertIn("INSUFFICIENT_TEMPORAL_DIVERSITY",research_readiness(metrics)["reasons"])
         self.assertEqual(research_readiness({**metrics,"distinctConfirmationDates":10})["status"],"RESEARCH_SAMPLE_READY")
+
+    def test_readiness_matrix_preserves_target_horizon_distinctions(self):
+        six={"researchReadiness":{"status":"RESEARCH_SAMPLE_READY","activationAuthorized":False}}
+        one={"researchReadiness":{"status":"INSUFFICIENT_EVIDENCE","activationAuthorized":False}}
+        matrix=horizon_readiness_matrix({"RSI30_RS20":{"horizons":{
+            "sixMonths":{"10":six,"20":one},"oneYear":{"10":one}}}})
+        self.assertEqual(matrix["RSI30_RS20"]["sixMonths"]["10"]["status"],"RESEARCH_SAMPLE_READY")
+        self.assertEqual(matrix["RSI30_RS20"]["oneYear"]["10"]["status"],"INSUFFICIENT_EVIDENCE")
 
     def test_zero_or_invalid_sample_is_unknown(self):
         self.assertIsNone(wilson_lower_pct(0, 0))
