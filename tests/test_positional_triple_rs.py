@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "nse"))
 from positional_rsi import weekly_engine_matches, RESEARCH_ENGINES
+from fresh_positional_backtest import compare_triple_rs
+from replay_positional_parity import key
 
 class TripleRSResearchTests(unittest.TestCase):
     def test_all_three_positive(self):
@@ -21,6 +23,16 @@ class TripleRSResearchTests(unittest.TestCase):
         self.assertEqual([], weekly_engine_matches(36, 35, {"5": 1, "20": 1, "60": 1}))
         self.assertIn("RSI30_RS5_RS20_RS60", RESEARCH_ENGINES)
         self.assertIn("RSI35_RS5_RS20_RS60", RESEARCH_ENGINES)
+
+    def test_replay_cohort_overlap(self):
+        d = "2026-01-02"
+        obs = {key("RSI30_RS5_RS20_RS60", "X", d, d, 30): {},
+               key("RSI35_RS5_RS20_RS60", "X", d, d, 35): {},
+               key("RSI35_RS5_RS20_RS60", "Y", d, d, 35): {}}
+        report = compare_triple_rs(obs, "2026-12-11")
+        self.assertEqual(report["overlapBySymbolSignalConfirmation"],
+                         {"shared": 1, "rsi30Only": 0, "rsi35Only": 1})
+        self.assertEqual(report["scope"], "EXPERIMENTAL_NOT_LEGACY_PARITY")
 
 if __name__ == "__main__":
     unittest.main()
