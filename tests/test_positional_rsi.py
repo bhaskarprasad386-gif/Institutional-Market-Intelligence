@@ -22,9 +22,17 @@ class PositionalTest(unittest.TestCase):
     def test_relative_strength_alignment(self):
         s=["2025-01-01","2025-01-02","2025-01-03"]
         a=dict(zip(s,[100,110,120]));b=dict(zip(s,[100,105,110]))
-        self.assertAlmostEqual(relative_strength(a,b,s,s[-1],2),10)
+        self.assertAlmostEqual(relative_strength(a,b,s,s[-1],2),100/11)
         del a[s[1]]
         self.assertIsNone(relative_strength(a,b,s,s[-1],2))
+    def test_relative_strength_declining_benchmark(self):
+        days = ["2025-01-01", "2025-01-02"]
+        sector = dict(zip(days, [200, 180]))
+        benchmark = dict(zip(days, [100, 80]))
+        self.assertAlmostEqual(relative_strength(sector, benchmark, days, days[-1], 1), 12.5)
+        self.assertEqual(relative_strength(sector, sector, days, days[-1], 1), 0)
+        self.assertAlmostEqual(relative_strength(benchmark, sector, days, days[-1], 1), -100/9)
+
     def test_contract_switch_rejected(self):
         a={"symbol":"X","tradeDate":"2025-01-02","expiryDate":"2025-01-30","instrumentType":"STF","futuresClose":101,"openInterest":90,"lotSize":10}
         b={**a,"tradeDate":"2025-01-01","futuresClose":100,"openInterest":100}

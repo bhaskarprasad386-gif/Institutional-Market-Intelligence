@@ -109,7 +109,10 @@ def relative_strength(index, benchmark, sessions, date, n):
     if any(s not in index or s not in benchmark for s in window):
         return None
     first=window[0]
-    return 100*(positive(index[date])/positive(index[first])-positive(benchmark[date])/positive(benchmark[first]))
+    # Percentage change of sector/NIFTY, consistent with the historical ledger.
+    sector_growth = positive(index[date]) / positive(index[first])
+    benchmark_growth = positive(benchmark[date]) / positive(benchmark[first])
+    return 100 * (sector_growth / benchmark_growth - 1)
 
 def crossing_levels(prev, curr):
     return [n for n in (40,30,25) if threshold_crossed(prev,curr,n)]
