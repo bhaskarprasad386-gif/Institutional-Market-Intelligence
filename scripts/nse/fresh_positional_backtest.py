@@ -22,6 +22,15 @@ def wilson_lower_pct(wins, total, z=1.96):
     margin=z*math.sqrt(p*(1-p)/total+z2/(4*total*total))
     return 100*(center-margin)/(1+z2/total)
 
+def cohort_independence(observed):
+    """Count unique underlying stock/confirmation events, not engine duplicates."""
+    keys={k[1:4] for k in observed}
+    symbols={k[1] for k in observed}
+    dates={k[3] for k in observed}
+    return {"engineSignalRows":len(observed),"uniqueStockEvents":len(keys),
+            "uniqueSymbols":len(symbols),"uniqueConfirmationDates":len(dates),
+            "overlappingEngineRows":len(observed)-len(keys)}
+
 def summarize(observed,asof):
     result={}
     for engine in ENGINES:
@@ -132,8 +141,10 @@ def main():
     output={"status":"UNCERTIFIED_RESEARCH","activationAuthorized":False,"ordersEnabled":False,
             "from":a.start,"through":a.through,"asof":a.asof,"universeMode":bundle["universeMode"],
             "bundleSha256":hashlib.sha256(raw).hexdigest(),"coverage":counts,"coverageReasons":dict(reasons),
-            "inputCoverage":bundle.get("coverage"),"strategies":summarize(obs,a.asof),"thresholdComparison":compare_threshold_families(obs,a.asof),"tripleRSComparison":compare_triple_rs(obs,a.asof),"rows":rows,
+            "inputCoverage":bundle.get("coverage"),"signalIndependence":cohort_independence(obs),
+            "strategies":summarize(obs,a.asof),"thresholdComparison":compare_threshold_families(obs,a.asof),"tripleRSComparison":compare_triple_rs(obs,a.asof),"rows":rows,
             "limitations":["fixed universe; overlapping signals across engines are not independent trades",
+                           "same stock across different dates may also be statistically dependent",
                            "gross price return; no costs/dividends","missing data and reviews excluded from decided accuracy",
                            "Wilson 95% lower bound describes sample uncertainty; not an out-of-sample win probability",
                            "not an independently verified historical membership or production parity result"]}
