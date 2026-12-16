@@ -45,6 +45,8 @@ def research_readiness(target, *, min_decided=30, min_mature_coverage=80, min_un
         reasons.append("INSUFFICIENT_STOCK_DIVERSITY")
     if target.get("distinctConfirmationDates",0)<min_confirmation_dates:
         reasons.append("INSUFFICIENT_TEMPORAL_DIVERSITY")
+    if target.get("matureLossProfile", {}).get("conflictingEventsExcluded"):
+        reasons.append("CONFLICTING_EVENT_OUTCOMES")
     if target["review"] or target["matureReview"]:
         reasons.append("UNRESOLVED_REVIEW")
     return {"status":"RESEARCH_SAMPLE_READY" if not reasons else "INSUFFICIENT_EVIDENCE",
@@ -65,6 +67,41 @@ def horizon_readiness_matrix(strategies):
         result[name]=horizons
     return result
 
+def mature_loss_profile(entries):
+    """One observation per stock/confirmation, with risk frozen at exit."""
+    outcomes = []
+    conflicts = 0
+    for versions in entries.values():
+        if len(versions) != 1:
+            conflicts += 1
+            continue
+        outcomes.append(next(iter(versions)))
+    exits = [r for _, r, *_ in outcomes if r is not None]
+    closes = [c for _, _, c, _, _ in outcomes if c is not None]
+    lows = [low for _, _, _, low, _ in outcomes if low is not None]
+    wins = [c for status, _, c, _, _ in outcomes if status == "HIT" and c is not None]
+    losing_paths = [row for row in outcomes if row[2] is not None and row[2] < -1e-9]
+    losses = [r for r in exits if r < -1e-9]
+    return {
+        "events": len(outcomes),
+        "conflictingEventsExcluded": conflicts,
+        "exitReturnsObserved": len(exits),
+        "negativeExits": len(losses),
+        "negativeExitPct": 100 * len(losses) / len(exits) if exits else None,
+        "worstExitReturnPct": min(exits, default=None),
+        "medianNegativeExitPct": statistics.median(losses) if losses else None,
+        "closePathsObserved": len(closes),
+        "intradayPathsObserved": len(lows),
+        "worstCloseLossPct": min(closes, default=None),
+        "worstIntradayLossPct": min(lows, default=None),
+        "belowCostAtClose": len(losing_paths),
+        "recoveredAtCloseAfterLoss": sum(bool(row[4]) for row in losing_paths),
+        "winningClosePathsObserved": len(wins),
+        "winsAfterLosingClose": sum(c < -1e-9 for c in wins),
+        "worstWinningCloseLossPct": min(wins, default=None),
+    }
+
+
 def summarize(observed,asof):
     result={}
     for engine in ENGINES:
@@ -75,7 +112,7 @@ def summarize(observed,asof):
             targets={}
             for n in ("10","20","30"):
                 counts=Counter(); mature=Counter(); durations=[]; returns=[]; excess=[]; loss_at_exit=0; failed_returns=[]; failed_recovery=0; failed_recovery_unknown=0
-                mature_events = set()
+                mature_events = {}
                 for k,v in trades:
                     h=v.get(horizon)
                     status=(h or {}).get("targets",{}).get(n,{}).get("status")
@@ -84,7 +121,12 @@ def summarize(observed,asof):
                     if h and h.get("deadline") and h["deadline"]<=asof:
                         mature[category]+=1
                         if category in ("WIN", "FAIL"):
-                            mature_events.add((k[1], k[3]))
+                            outcome = h["targets"][n]
+                            exit_return = outcome.get("returnPct") if status == "HIT" else h.get("lastReturnPct")
+                            mature_events.setdefault((k[1], k[3]), set()).add((
+                                status, exit_return, outcome.get("worstCloseLossPct"),
+                                outcome.get("worstIntradayLossPct"), outcome.get("firstCloseRecovery")
+                            ))
                     if category=="WIN":
                         durations.append(h["targets"][n]["calendarDays"])
                     if h and category in ("WIN","FAIL"):
@@ -102,7 +144,8 @@ def summarize(observed,asof):
                         returns.append(h["lastReturnPct"])
                 decided=counts["WIN"]+counts["FAIL"]
                 mature_decided=mature["WIN"]+mature["FAIL"]
-                targets[n]={"win":counts["WIN"],"fail":counts["FAIL"],"pending":counts["PENDING"],"review":counts["REVIEW"],
+                profile = mature_loss_profile(mature_events)
+                targets[n]={"matureLossProfile":profile,"win":counts["WIN"],"fail":counts["FAIL"],"pending":counts["PENDING"],"review":counts["REVIEW"],
                             "decidedAccuracyPct":100*counts["WIN"]/decided if decided else None,
                             "decidedWilson95LowerPct":wilson_lower_pct(counts["WIN"],decided),
                             "decidedSampleSize":decided,

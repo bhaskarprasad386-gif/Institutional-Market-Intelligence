@@ -39,6 +39,18 @@ def path_metrics(rows, entry_date, entry_price, actions, end, asof):
     Stop at a missing session or a demerger; do not infer a later target hit."""
     returns=[]; highs=[]; lows=[]; hits={}
     first_close=None; first_high=None
+    first_loss = first_recovery = None
+    worst_close = worst_low = 0.0
+
+    def risk_snapshot():
+        return {
+            "worstCloseLossPct": worst_close if returns else None,
+            "worstIntradayLossPct": worst_low if returns and len(lows) == len(returns) else None,
+            "firstLosingClose": first_loss,
+            "firstCloseRecovery": first_recovery,
+            "riskThrough": last,
+        }
+
     status="PENDING"
     factor=1.
     last=None
@@ -56,27 +68,35 @@ def path_metrics(rows, entry_date, entry_price, actions, end, asof):
             status="DATA_GAP";break
         ret=(c/entry_price-1)*100
         returns.append(ret);last=date
-        for n in (10,20,30):
-            if n not in hits and ret+1e-9>=n:
-                hits[n]={"date":date,"returnPct":ret,"calendarDays":(dt.date.fromisoformat(date)-dt.date.fromisoformat(entry_date)).days,
-                         "minimumCloseReturnPctThroughHit":min(returns)}
+        worst_close = min(worst_close, ret)
+        if ret < -1e-9 and first_loss is None:
+            first_loss = date
+        if first_loss and first_recovery is None and ret >= -1e-9:
+            first_recovery = date
         if date>entry_date and ret>=-1e-9 and first_close is None:
             first_close=date
         try:
             h=positive(row["highPrice"])/factor
             l=positive(row["lowPrice"])/factor
+            if date == entry_date and not l <= entry_price <= h:
+                raise ValueError("entry open outside reported range")
             if h<c or l>c or h<l:
                 raise ValueError("invalid high low")
             highs.append((h/entry_price-1)*100)
             lows.append((l/entry_price-1)*100)
+            worst_low = min(worst_low, lows[-1])
             if date>entry_date and h+1e-9>=entry_price and first_high is None:
                 first_high=date
         except (ValueError,KeyError,TypeError):
             pass
+        for n in (10,20,30):
+            if n not in hits and ret+1e-9>=n:
+                hits[n]={"date":date,"returnPct":ret,"calendarDays":(dt.date.fromisoformat(date)-dt.date.fromisoformat(entry_date)).days,
+                         "minimumCloseReturnPctThroughHit":min(returns), **risk_snapshot()}
     if status=="PENDING" and asof>=end:
         status="MATURED"
     targets={str(n):{"status":"HIT",**hits[n]} if n in hits else
-             {"status":"NOT_HIT" if status=="MATURED" else status} for n in (10,20,30)}
+             {"status":"NOT_HIT" if status=="MATURED" else status, **risk_snapshot()} for n in (10,20,30)}
     return {"deadline":end,"status":status,"targets":targets,"lastObservation":last,
             "lastReturnPct":returns[-1] if returns else None,
             "maximumCloseReturnPct":max(returns) if returns else None,
