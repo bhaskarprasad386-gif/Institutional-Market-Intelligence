@@ -21,7 +21,7 @@ class PositionalRiskStatisticsTests(unittest.TestCase):
         self.assertEqual(counts["uniqueSymbols"],2)
 
     def test_research_readiness_blocks_tiny_or_unreviewed_samples(self):
-        baseline={"decidedSampleSize":8,"matureCoveragePct":100,"matureDecidedCoveragePct":100,"review":0,"matureReview":0}
+        baseline={"decidedSampleSize":8,"matureCoveragePct":100,"matureDecidedCoveragePct":100,"distinctStocks":12,"review":0,"matureReview":0}
         self.assertEqual(research_readiness(baseline)["status"],"INSUFFICIENT_EVIDENCE")
         self.assertIn("INSUFFICIENT_DECIDED_SAMPLE",research_readiness(baseline)["reasons"])
         ready={**baseline,"decidedSampleSize":35}
@@ -34,6 +34,13 @@ class PositionalRiskStatisticsTests(unittest.TestCase):
         metrics={"decidedSampleSize":40,"matureCoveragePct":100,
                  "matureDecidedCoveragePct":20,"review":0,"matureReview":0}
         self.assertIn("INSUFFICIENT_MATURE_COVERAGE",research_readiness(metrics)["reasons"])
+
+    def test_repeated_trades_in_one_stock_do_not_pass_diversity_gate(self):
+        metrics={"decidedSampleSize":80,"matureCoveragePct":100,
+                 "matureDecidedCoveragePct":100,"distinctStocks":1,
+                 "review":0,"matureReview":0}
+        self.assertIn("INSUFFICIENT_STOCK_DIVERSITY",research_readiness(metrics)["reasons"])
+        self.assertEqual(research_readiness({**metrics,"distinctStocks":10})["status"],"RESEARCH_SAMPLE_READY")
 
     def test_zero_or_invalid_sample_is_unknown(self):
         self.assertIsNone(wilson_lower_pct(0, 0))
