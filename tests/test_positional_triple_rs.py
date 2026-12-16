@@ -18,6 +18,13 @@ class TripleRSResearchTests(unittest.TestCase):
             got = weekly_engine_matches(37, 29, rs)
             self.assertFalse(any("RS5_RS20_RS60" in name for name, _ in got))
 
+    def test_rs60_missing_blocks_even_with_positive_rs5_rs20(self):
+        for value in (None, 0, -0.1):
+            rs = {"5": 2, "20": 1, "60": value}
+            got = weekly_engine_matches(40, 29, rs)
+            self.assertIn(("RSI30_RS5_RS20", 30), got)
+            self.assertFalse(any("RS5_RS20_RS60" in name for name, _ in got))
+
     def test_crossing_and_registry(self):
         self.assertEqual([], weekly_engine_matches(29, 28, {"5": 1, "20": 1, "60": 1}))
         self.assertEqual([], weekly_engine_matches(36, 35, {"5": 1, "20": 1, "60": 1}))
