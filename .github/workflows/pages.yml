@@ -41,6 +41,23 @@ jobs:
             git commit -m "data: persist verified NIFTY 50 constituent snapshot [skip ci]"
             git push origin HEAD:main
           fi
+      - name: Build read-only positional snapshot for this Pages release
+        run: |
+          python scripts/nse/build_positional_rsi.py
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = Path("public/data")
+          snapshot = json.loads((data / "positional-rsi-latest.json").read_text())
+          ledger = json.loads((data / "positional-rsi-ledger.json").read_text())
+          universe = json.loads((data / "nifty50-constituents.json").read_text())["stocks"]
+          if not snapshot["marketDate"] or snapshot["marketDate"] != ledger["marketDate"]:
+              raise SystemExit("Positional snapshot and ledger dates must match")
+          if not universe or sorted(r["symbol"] for r in snapshot["rows"]) != sorted(r["symbol"] for r in universe):
+              raise SystemExit("Positional snapshot is missing constituents")
+          if snapshot["ordersEnabled"] is not False or ledger["ordersEnabled"] is not False or snapshot["activationAuthorized"] is not False:
+              raise SystemExit("Expected a read-only positional snapshot")
+          PY
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
