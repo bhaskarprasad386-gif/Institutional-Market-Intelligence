@@ -36,13 +36,13 @@ def research_readiness(target, *, min_decided=30, min_mature_coverage=80):
     reasons=[]
     if target["decidedSampleSize"]<min_decided:
         reasons.append("INSUFFICIENT_DECIDED_SAMPLE")
-    if target["matureCoveragePct"] is None or target["matureCoveragePct"]<min_mature_coverage:
+    if target["matureDecidedCoveragePct"] is None or target["matureDecidedCoveragePct"]<min_mature_coverage:
         reasons.append("INSUFFICIENT_MATURE_COVERAGE")
     if target["review"] or target["matureReview"]:
         reasons.append("UNRESOLVED_REVIEW")
     return {"status":"RESEARCH_SAMPLE_READY" if not reasons else "INSUFFICIENT_EVIDENCE",
             "reasons":reasons,"activationAuthorized":False,
-            "minDecidedSample":min_decided,"minMatureCoveragePct":min_mature_coverage}
+            "minDecidedSample":min_decided,"minMatureDecidedCoveragePct":min_mature_coverage}
 
 def summarize(observed,asof):
     result={}
@@ -58,7 +58,7 @@ def summarize(observed,asof):
                     status=(h or {}).get("targets",{}).get(n,{}).get("status")
                     category={"HIT":"WIN","NOT_HIT":"FAIL","PENDING":"PENDING"}.get(status,"REVIEW")
                     counts[category]+=1
-                    if h and h["deadline"]<=asof:
+                    if h and h.get("deadline") and h["deadline"]<=asof:
                         mature[category]+=1
                     if category=="WIN":
                         durations.append(h["targets"][n]["calendarDays"])
@@ -83,6 +83,7 @@ def summarize(observed,asof):
                             "decidedSampleSize":decided,
                             "matureSampleSize":mature_decided,
                             "matureCoveragePct":100*sum(mature.values())/len(trades) if trades else None,
+                            "matureDecidedCoveragePct":100*mature_decided/len(trades) if trades else None,
                             "allSignalHitPct":100*counts["WIN"]/len(trades) if trades else None,
                             "matureWin":mature["WIN"],"matureFail":mature["FAIL"],"matureReview":mature["REVIEW"],
                             "matureAccuracyPct":100*mature["WIN"]/mature_decided if mature_decided else None,
