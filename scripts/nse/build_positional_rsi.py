@@ -2,6 +2,7 @@
 """Build a read-only EOD scanner snapshot from archived NSE inputs."""
 import datetime as dt
 import json
+import math
 from pathlib import Path
 from positional_rsi import evaluate
 from positional_review import validate_calendar, validate_stock
@@ -16,6 +17,38 @@ LEDGER=DATA/"positional-rsi-ledger.json"
 
 def read(p):
     return json.loads(p.read_text(encoding="utf-8"))
+
+def eod_screen(matrix, asof, stocks):
+    """Descriptive data only. Never feed provisional RSI into evaluate or register."""
+    if not asof or matrix.get("marketDate") != asof:
+        raise ValueError("EOD matrix and cash dates differ")
+    symbols = {s["symbol"] for s in stocks}
+    seen = set()
+    rows = []
+    for row in matrix["rows"]:
+        symbol = row["symbol"]
+        if symbol not in symbols:
+            continue
+        if symbol in seen:
+            raise ValueError("duplicate EOD constituent")
+        seen.add(symbol)
+        if row.get("marketDate") != asof:
+            continue
+        def numeric(name):
+            x = row.get(name)
+            return x if type(x) in (int, float) and math.isfinite(x) else None
+        close = numeric("close")
+        if close is None or close <= 0:
+            continue
+        item = {"symbol": symbol, "close": close, "dailyChangePct": numeric("dailyChangePct")}
+        for field in ("rsiDaily14", "rsiWeekly14", "deliveryPct"):
+            value = numeric(field)
+            item[field] = value if value is not None and 0 <= value <= 100 else None
+        rows.append(item)
+    if not rows:
+        raise ValueError("no matching cash rows for EOD screen")
+    return sorted(rows, key=lambda r: r["symbol"])
+
 
 def main():
     cache=read(DATA/"nifty50-constituents.json")
@@ -80,6 +113,9 @@ def main():
         except (ValueError,KeyError,TypeError,OSError,IndexError) as exc:
             snapshot["warnings"].append("INPUT_VALIDATION_FAILED: "+str(exc))
             snapshot["rows"]=[{"symbol":s["symbol"],"sector":s.get("sector"),"status":"BLOCKED","reasons":["INPUT_VALIDATION_FAILED"],"strategies":[]} for s in stocks]
+    matrix = DATA / "nifty50-eod-latest.json"
+    if asof and matrix.exists():
+        snapshot["eodScreen"] = eod_screen(read(matrix), asof, stocks)
     atomic(LEDGER,ledger)
     OUT.parent.mkdir(parents=True,exist_ok=True)
     temporary=OUT.with_suffix(".tmp")

@@ -224,24 +224,36 @@ def main():
     if args.backfill_existing_fo_dates:
         backfill_existing_fo_dates()
         return
-    today = dt.datetime.now(dt.timezone.utc).date()
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date()
+    refresh_recent(today)
+
+
+def refresh_recent(today):
+    # Revisit missed sessions even when a newer file is already present.
+    recent = [today - dt.timedelta(days=i) for i in range(8)]
+    available = {d for d in recent if (OUT_DIR / f"{d}.json").is_file()
+                 and (OUT_DIR / f"{d}.json").stat().st_size > 100}
     errors = []
-    opener = nse_opener()
-    for offset in range(8):
-        day = today - dt.timedelta(days=offset)
-        # The scheduled daily job must be idempotent: once the latest available
-        # trading date is archived, stop instead of rewriting retrievedAt daily.
-        existing = OUT_DIR / f"{day.isoformat()}.json"
-        if existing.exists() and existing.stat().st_size > 100:
-            print(f"Latest available cash delivery date already archived: {day}")
-            return
+    opener = None
+    for day in recent:
+        if day in available or (day.weekday() >= 5 and day != today):
+            continue
         try:
-            filename, url, rows = fetch_for_date(day)
+            if opener is None:
+                opener = nse_opener()
+            filename, url, rows = fetch_for_date(day, opener=opener)
             save_history(day, filename, url, rows)
-            return
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError) as exc:
+            available.add(day)
+        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
             errors.append(f"{day.isoformat()}: {exc}")
+            if isinstance(exc, urllib.error.HTTPError) and exc.code in (403, 429):
+                break
             time.sleep(1)
+    if available:
+        print(f"Latest available cash delivery date: {max(available)}")
+        if errors:
+            print("::warning::Unavailable NSE reports (including possible holidays) " + " | ".join(errors))
+        return
     raise SystemExit("Unable to fetch NSE cash delivery report:\n" + "\n".join(errors))
 
 if __name__ == "__main__":
