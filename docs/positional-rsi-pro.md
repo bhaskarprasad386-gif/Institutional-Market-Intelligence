@@ -66,3 +66,19 @@ Each target in the research ledger now captures its path through the first quali
 firstLosingClose records the first close below entry. firstCloseRecovery requires a subsequent close at or above entry. An earlier touch or an intraday bounce cannot establish this recovery. The old failedTargetLaterCostTouch field still measures a touch on any session after entry.
 
 Within each strategy, horizon and target, matureLossProfile groups deadline-reached HIT and NOT_HIT outcomes by stock and confirmation date. A HIT uses the actual qualifying close return. A NOT_HIT uses the last available close through the deadline, which can still be profitable. Conflicting risk or exit values exclude that event and block readiness. Counts of observed exits, close paths, winning close paths and intraday paths identify the available samples. negativeExitPct divides negative exits by observed exits. An empty denominator yields null. These are gross simulated returns without costs, dividends, slippage or a stop-loss rule. No entry filter changes.
+
+## Sector filter audit
+
+The fresh replay includes sectorFilterAudit for the weekly RSI30 and RSI35 watch populations. For each target and holding period the audit applies four existing sector strength rules to the same confirmation events. RS20, RS5 plus RS20, RS20 plus RS60, and all three require strictly positive readings. Missing or nonfinite required inputs go to unknown. Outcomes never participate in selection.
+
+The report separates immature, review and conflicting events before measuring results. Duplicate confirmations on the same stock and date count once. Each rule reports kept, excluded and unknown entries, both overall and by confirmation year. Events show the underlying observations and selection decisions. The excluded group shows both negative exits avoided in this sample and winners missed. Compare rates and sample sizes because removing most entries can reduce raw loss counts mechanically. Repeated stocks and overlapping holdings can be dependent.
+
+The default large loss threshold is a 10% decline from entry through the target close or deadline. Missing intraday paths are excluded from loss-path percentages and from both winner subgroups. This is a diagnostic label only. No stop order, ranking, filter activation or out-of-sample validation is implied.
+
+For an older private ledger, run the following command outside public output directories.
+
+```bash
+python scripts/nse/positional_filter_audit.py --ledger local/Sector_Deep_Audit_Trade_Ledger.csv --asof 2026-12-11 --loss-pct 10 --output local/sector-filter-audit.json
+```
+
+The legacy adapter covers strategy 2 weekly RSI30 and 365 days only. It uses same-date sector fields and reported drawdown_pct, validates maturity against the supplied cutoff, and requires all three target rows. It does not reconstruct OHLC or certify the legacy data. Keep ledger inputs and event reports private.

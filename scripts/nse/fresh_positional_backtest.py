@@ -11,6 +11,7 @@ from replay_positional_parity import replay,iso
 from positional_rsi import RESEARCH_ENGINES, LEGACY_ENGINES, RSI35_ENGINES, TRIPLE_RS_ENGINES
 ENGINES=RESEARCH_ENGINES
 from fetch_positional_indices import atomic
+from positional_filter_audit import audit as filter_audit
 
 def wilson_lower_pct(wins, total, z=1.96):
     """Conservative 95% binomial lower bound; descriptive, not predictive."""
@@ -231,6 +232,7 @@ def main():
             "from":a.start,"through":a.through,"asof":a.asof,"universeMode":bundle["universeMode"],
             "bundleSha256":hashlib.sha256(raw).hexdigest(),"coverage":counts,"coverageReasons":dict(reasons),
             "inputCoverage":bundle.get("coverage"),"signalIndependence":cohort_independence(obs),
+            "sectorFilterAudit":filter_audit(obs, a.asof),
             "strategies":strategies,"readinessMatrix":horizon_readiness_matrix(strategies),"thresholdComparison":compare_threshold_families(obs,a.asof),"tripleRSComparison":compare_triple_rs(obs,a.asof),"rows":rows,
             "limitations":["fixed universe; overlapping signals across engines are not independent trades",
                            "same stock across different dates may also be statistically dependent",
