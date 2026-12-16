@@ -1,7 +1,7 @@
 """Deterministic forward research ledger; no order placement or actual fills."""
 import calendar
 import datetime as dt
-from positional_rsi import positive, WATCH_ENGINES, RSI35_ENGINES
+from positional_rsi import positive, WATCH_ENGINES, RSI35_ENGINES, TRIPLE_RS_ENGINES
 
 def add_months(date, months):
     d=dt.date.fromisoformat(date)
@@ -31,7 +31,7 @@ def register(previous, snapshot):
         entries[key]={"symbol":row["symbol"],"confirmationDate":date,
                       "signalIds":ids,"strategies":sorted(set(m["strategy"] for m in matches)),
                       "entryPolicy":"SIMULATED_NEXT_NSE_OPEN","ordersEnabled":False,
-                      "experimentalStrategies":sorted({m["strategy"] for m in matches if m["strategy"] in RSI35_ENGINES})}
+                      "experimentalStrategies":sorted({m["strategy"] for m in matches if m["strategy"] in RSI35_ENGINES or m["strategy"] in TRIPLE_RS_ENGINES})}
     return entries
 
 def path_metrics(rows, entry_date, entry_price, actions, end, asof):
