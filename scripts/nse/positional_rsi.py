@@ -8,7 +8,8 @@ from collections import defaultdict
 # are experimental and must be evaluated against the same data and horizons.
 LEGACY_ENGINES=("RSI30_WATCH","RSI30_RS20","RSI30_RS5_RS20","RSI30_RS20_RS60","RSI_SUPPORT_SC_RS20")
 RSI35_ENGINES=("RSI35_WATCH","RSI35_RS20","RSI35_RS5_RS20","RSI35_RS20_RS60","RSI35_SUPPORT_SC_RS20")
-RESEARCH_ENGINES=LEGACY_ENGINES+RSI35_ENGINES
+TRIPLE_RS_ENGINES=("RSI30_RS5_RS20_RS60","RSI35_RS5_RS20_RS60")
+RESEARCH_ENGINES=LEGACY_ENGINES+RSI35_ENGINES+TRIPLE_RS_ENGINES
 WATCH_ENGINES=frozenset(("RSI30_WATCH","RSI35_WATCH"))
 
 def threshold_crossed(previous,current,threshold):
@@ -28,6 +29,8 @@ def weekly_engine_matches(previous,current,rs):
                 result.append((prefix+"RS5_RS20",level))
             if rs.get("60") is not None and rs["60"]>0:
                 result.append((prefix+"RS20_RS60",level))
+            if rs.get("5") is not None and rs["5"]>0:
+                result.append((prefix+"RS5_RS20_RS60",level))
     return result
 
 
