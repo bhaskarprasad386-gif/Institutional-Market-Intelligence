@@ -29,7 +29,8 @@ def weekly_engine_matches(previous,current,rs):
                 result.append((prefix+"RS5_RS20",level))
             if rs.get("60") is not None and rs["60"]>0:
                 result.append((prefix+"RS20_RS60",level))
-            if rs.get("5") is not None and rs["5"]>0:
+            if (rs.get("5") is not None and rs["5"]>0
+                    and rs.get("60") is not None and rs["60"]>0):
                 result.append((prefix+"RS5_RS20_RS60",level))
     return result
 
@@ -214,7 +215,7 @@ def evaluate(stock, raw, sessions, indices, review, asof, futures, *, include_rs
         result["strategies"]=sorted(set(m["strategy"] for m in result["matches"]))
         if any(s is None for s in result["rs"].values()):
             result["reasons"].append("SECTOR_INDEX_HISTORY_INCOMPLETE")
-        result["experimentalStrategies"]=[x for x in result["strategies"] if x in RSI35_ENGINES]
+        result["experimentalStrategies"]=[x for x in result["strategies"] if x in RSI35_ENGINES or x in TRIPLE_RS_ENGINES]
         result["status"]="SETUP" if any(x not in WATCH_ENGINES for x in result["strategies"]) else ("WATCH" if result["strategies"] else "NO_SETUP")
         if result["reasons"] and result["status"]=="NO_SETUP":
             result["status"]="PARTIAL"
