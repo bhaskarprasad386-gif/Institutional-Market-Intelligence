@@ -17,6 +17,14 @@ def threshold_crossed(previous,current,threshold):
     return previous>=threshold and current<threshold
 
 def weekly_engine_matches(previous,current,rs):
+    # Research inputs must be finite; missing/invalid RS cannot authorize a setup.
+    if any(not isinstance(v,(int,float)) or isinstance(v,bool) or not math.isfinite(v)
+           for v in (previous,current)):
+        return []
+    if not isinstance(rs,dict):
+        return []
+    rs={k:(v if isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) else None)
+        for k,v in rs.items()}
     result=[]
     for level in (30,35):
         if not threshold_crossed(previous,current,level):
