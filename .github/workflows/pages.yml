@@ -24,6 +24,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Refresh recent cash data on the first scanner release
+        if: hashFiles('public/data/positional-rsi-latest.json') == ''
+        run: python scripts/nse/fetch_cash_delivery.py
       - name: Build banking SMA and delivery snapshot from archived NSE cash history
         run: python scripts/nse/build_bank_market_daily.py
       - name: Build complete NSE rollover history from archived sessions
@@ -34,13 +37,32 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json
+          git add public/data/nse-cash-delivery/ public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json
           if git diff --cached --quiet; then
             echo "NIFTY 50 snapshot unchanged."
           else
             git commit -m "data: persist verified NIFTY 50 constituent snapshot [skip ci]"
             git push origin HEAD:main
           fi
+      - name: Build read-only positional snapshot for this Pages release
+        run: |
+          python scripts/nse/build_positional_rsi.py
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = Path("public/data")
+          snapshot = json.loads((data / "positional-rsi-latest.json").read_text())
+          ledger = json.loads((data / "positional-rsi-ledger.json").read_text())
+          universe = json.loads((data / "nifty50-constituents.json").read_text())["stocks"]
+          if not snapshot["marketDate"] or snapshot["marketDate"] != ledger["marketDate"]:
+              raise SystemExit("Positional snapshot and ledger dates must match")
+          if not snapshot.get("eodScreen"):
+              raise SystemExit("Missing EOD screen")
+          if not universe or sorted(r["symbol"] for r in snapshot["rows"]) != sorted(r["symbol"] for r in universe):
+              raise SystemExit("Positional snapshot is missing constituents")
+          if snapshot["ordersEnabled"] is not False or ledger["ordersEnabled"] is not False or snapshot["activationAuthorized"] is not False:
+              raise SystemExit("Expected a read-only positional snapshot")
+          PY
       - name: Set up Node
         uses: actions/setup-node@v4
         with:

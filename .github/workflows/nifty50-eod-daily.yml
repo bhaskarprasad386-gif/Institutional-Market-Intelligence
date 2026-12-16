@@ -4,6 +4,8 @@ on:
   schedule:
     # 19:45 IST, after NSE cash-market close and normal report publication.
     - cron: "15 14 * * 1-5"
+    # Second pass at 21:45 IST for delayed exchange reports.
+    - cron: "15 16 * * 1-5"
   workflow_dispatch:
 
 permissions:
@@ -33,15 +35,25 @@ jobs:
       - name: Build NIFTY 50 constituent cache and technical matrix
         run: python scripts/nse/build_nifty50_eod.py
       - name: Fetch latest three NSE shareholding quarters for FII and DII
+        continue-on-error: true
         run: python scripts/nse/fetch_nifty50_shareholding.py
       - name: Merge shareholding data into NIFTY 50 EOD matrix
         run: python scripts/nse/build_nifty50_eod.py
+      - name: Refresh official NSE index archive (bounded, resumable)
+        run: python scripts/nse/fetch_positional_indices.py --limit 6 --window 100
+      - name: Backfill missing positional OHLC (bounded)
+        run: python scripts/nse/backfill_positional_ohlc.py --limit 4 --window 650
+      - name: Build Positional RSI Pro research snapshot
+        run: python scripts/nse/build_positional_rsi.py
       - name: Validate NIFTY 50 EOD snapshot
         run: |
           python - <<'PY'
           import json
           from pathlib import Path
           p = json.loads(Path("public/data/nifty50-eod-latest.json").read_text())
+          scanner = json.loads(Path("public/data/positional-rsi-latest.json").read_text())
+          if scanner["marketDate"] != p["marketDate"] or not scanner.get("eodScreen") or scanner["ordersEnabled"] is not False or scanner["activationAuthorized"] is not False:
+              raise SystemExit("Invalid EOD scanner payload")
           rows = p.get("rows", [])
           ready = sum(r.get("close") is not None for r in rows)
           print(f"marketDate={p.get('marketDate')} constituents={len(rows)} priceRows={ready} sessions={p.get('sessionsAvailable')}")
@@ -66,7 +78,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/nse-cash-delivery/ public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json public/data/nifty50-shareholding-latest.json
+          git add public/data/nse-cash-delivery/ public/data/nifty50-eod-latest.json public/data/nifty50-constituents.json public/data/positional-rsi-latest.json public/data/nse-index-eod/ public/data/nse-positional-ohlc/ public/data/positional-rsi-ledger.json
+          if test -f public/data/nifty50-shareholding-latest.json; then
+            git add public/data/nifty50-shareholding-latest.json
+          fi
           if git diff --cached --quiet; then
             echo "NIFTY 50 EOD data is already current."
           else

@@ -86,6 +86,12 @@ def parse_cash_delivery_csv(payload, expected_day):
             "delivery percentage", allow_blank=True
         )
         close = number(pick(raw, "CLOSE_PRICE"), "close price")
+        ohlc = {key: number(pick(raw, field), field, allow_blank=True)
+                for key, field in (("openPrice","OPEN_PRICE"),("highPrice","HIGH_PRICE"),("lowPrice","LOW_PRICE"))}
+        if any(v is not None and v<=0 for v in ohlc.values()):
+            raise ValueError(f"Invalid OHLC for {symbol}")
+        if ohlc["highPrice"] is not None and ohlc["lowPrice"] is not None and ohlc["highPrice"]<ohlc["lowPrice"]:
+            raise ValueError(f"Inverted high/low for {symbol}")
         vwap = number(pick(raw, "AVG_PRICE", "VWAP"), "VWAP", allow_blank=True)
         trades = number(pick(raw, "NO_OF_TRADES"), "number of trades", allow_blank=True)
         if traded < 0 or (delivered is not None and (delivered < 0 or delivered > traded)):
@@ -108,7 +114,7 @@ def parse_cash_delivery_csv(payload, expected_day):
         )
         rows.append({
             "symbol": symbol, "series": series, "tradeDate": trade_date,
-            "closePrice": close, "vwap": vwap, "tradedQuantity": int(traded),
+            "closePrice": close, **ohlc, "vwap": vwap, "tradedQuantity": int(traded),
             "deliveryQuantity": int(delivered) if delivered is not None else None,
             "deliveryQuantityStatus": "AVAILABLE" if delivered is not None else "MISSING",
             "deliveryPct": delivery_pct,
@@ -218,24 +224,36 @@ def main():
     if args.backfill_existing_fo_dates:
         backfill_existing_fo_dates()
         return
-    today = dt.datetime.now(dt.timezone.utc).date()
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date()
+    refresh_recent(today)
+
+
+def refresh_recent(today):
+    # Revisit missed sessions even when a newer file is already present.
+    recent = [today - dt.timedelta(days=i) for i in range(8)]
+    available = {d for d in recent if (OUT_DIR / f"{d}.json").is_file()
+                 and (OUT_DIR / f"{d}.json").stat().st_size > 100}
     errors = []
-    opener = nse_opener()
-    for offset in range(8):
-        day = today - dt.timedelta(days=offset)
-        # The scheduled daily job must be idempotent: once the latest available
-        # trading date is archived, stop instead of rewriting retrievedAt daily.
-        existing = OUT_DIR / f"{day.isoformat()}.json"
-        if existing.exists() and existing.stat().st_size > 100:
-            print(f"Latest available cash delivery date already archived: {day}")
-            return
+    opener = None
+    for day in recent:
+        if day in available or (day.weekday() >= 5 and day != today):
+            continue
         try:
-            filename, url, rows = fetch_for_date(day)
+            if opener is None:
+                opener = nse_opener()
+            filename, url, rows = fetch_for_date(day, opener=opener)
             save_history(day, filename, url, rows)
-            return
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError) as exc:
+            available.add(day)
+        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
             errors.append(f"{day.isoformat()}: {exc}")
+            if isinstance(exc, urllib.error.HTTPError) and exc.code in (403, 429):
+                break
             time.sleep(1)
+    if available:
+        print(f"Latest available cash delivery date: {max(available)}")
+        if errors:
+            print("::warning::Unavailable NSE reports (including possible holidays) " + " | ".join(errors))
+        return
     raise SystemExit("Unable to fetch NSE cash delivery report:\n" + "\n".join(errors))
 
 if __name__ == "__main__":
