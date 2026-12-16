@@ -8,8 +8,8 @@ from math import isfinite
 from annual_nse_six_month import run_six_month_targets
 from rsi_signal_research import Daily
 
-CONFIGS=((30,(20,)),(30,(60,)),(30,(20,60)),
-         (35,(20,)),(35,(60,)),(35,(20,60)))
+CONFIGS=tuple((rsi,windows) for rsi in (30,35) for windows in
+              ((5,),(20,),(60,),(5,20),(5,60),(20,60),(5,20,60)))
 
 def compare_portfolio(series,*,targets=(10,20,30),stop_pct=8,cost_pct=0.5,
                       min_sessions=75,min_closed=30):
