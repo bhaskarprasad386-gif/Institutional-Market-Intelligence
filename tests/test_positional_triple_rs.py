@@ -1,0 +1,26 @@
+"""Triple relative-strength engine regression tests; no broker or orders."""
+import sys
+import unittest
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "nse"))
+from positional_rsi import weekly_engine_matches, RESEARCH_ENGINES
+
+class TripleRSResearchTests(unittest.TestCase):
+    def test_all_three_positive(self):
+        got = weekly_engine_matches(37, 29, {"5": 1.0, "20": 0.5, "60": 0.1})
+        self.assertIn(("RSI30_RS5_RS20_RS60", 30), got)
+        self.assertIn(("RSI35_RS5_RS20_RS60", 35), got)
+
+    def test_missing_or_nonpositive_rs_blocks_triple(self):
+        for rs in ({"5": None, "20": 1, "60": 1}, {"5": 1, "20": 0, "60": 1}, {"5": 1, "20": 1, "60": -0.01}):
+            got = weekly_engine_matches(37, 29, rs)
+            self.assertFalse(any("RS5_RS20_RS60" in name for name, _ in got))
+
+    def test_crossing_and_registry(self):
+        self.assertEqual([], weekly_engine_matches(29, 28, {"5": 1, "20": 1, "60": 1}))
+        self.assertEqual([], weekly_engine_matches(36, 35, {"5": 1, "20": 1, "60": 1}))
+        self.assertIn("RSI30_RS5_RS20_RS60", RESEARCH_ENGINES)
+        self.assertIn("RSI35_RS5_RS20_RS60", RESEARCH_ENGINES)
+
+if __name__ == "__main__":
+    unittest.main()
