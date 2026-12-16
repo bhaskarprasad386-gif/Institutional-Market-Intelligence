@@ -41,8 +41,12 @@ class StrategyComparisonTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             evaluate([], round_trip_cost_pct=-1)
     def test_missing_columns(self):
+        f = tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False)
+        with f:
+            f.write("strategy,symbol\nRSI30,ABC\n")
+        self.addCleanup(lambda: Path(f.name).unlink(missing_ok=True))
         with self.assertRaises(ValueError):
-            compare_csv(self.write([]).replace(".csv",".missing"))
+            compare_csv(f.name)
     def test_closed_missing_exit(self):
         with self.assertRaises(ValueError):
             compare_csv(self.write([self.row(exit_price="")]))
