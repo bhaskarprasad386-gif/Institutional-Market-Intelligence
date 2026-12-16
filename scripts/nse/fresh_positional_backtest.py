@@ -31,18 +31,21 @@ def cohort_independence(observed):
             "uniqueSymbols":len(symbols),"uniqueConfirmationDates":len(dates),
             "overlappingEngineRows":len(observed)-len(keys)}
 
-def research_readiness(target, *, min_decided=30, min_mature_coverage=80):
+def research_readiness(target, *, min_decided=30, min_mature_coverage=80, min_unique_stocks=10):
     """Report-only gate; never authorizes orders or claims predictive accuracy."""
     reasons=[]
     if target["decidedSampleSize"]<min_decided:
         reasons.append("INSUFFICIENT_DECIDED_SAMPLE")
     if target["matureDecidedCoveragePct"] is None or target["matureDecidedCoveragePct"]<min_mature_coverage:
         reasons.append("INSUFFICIENT_MATURE_COVERAGE")
+    if target.get("distinctStocks",0)<min_unique_stocks:
+        reasons.append("INSUFFICIENT_STOCK_DIVERSITY")
     if target["review"] or target["matureReview"]:
         reasons.append("UNRESOLVED_REVIEW")
     return {"status":"RESEARCH_SAMPLE_READY" if not reasons else "INSUFFICIENT_EVIDENCE",
             "reasons":reasons,"activationAuthorized":False,
-            "minDecidedSample":min_decided,"minMatureDecidedCoveragePct":min_mature_coverage}
+            "minDecidedSample":min_decided,"minMatureDecidedCoveragePct":min_mature_coverage,
+            "minUniqueStocks":min_unique_stocks}
 
 def summarize(observed,asof):
     result={}
@@ -95,7 +98,7 @@ def summarize(observed,asof):
                             "failedTargetMedianReturnPct":statistics.median(failed_returns) if failed_returns else None,
                             "failedTargetLaterCostTouch":failed_recovery,"failedTargetCostTouchUnknown":failed_recovery_unknown}
             for target in targets.values():
-                target["researchReadiness"]=research_readiness(target)
+                target["researchReadiness"]=research_readiness({**target,"distinctStocks":len({k[1] for k,_ in trades})})
             horizons[horizon]=targets
         result[engine]={"signals":len(trades),"distinctStocks":len({k[1] for k,_ in trades}),
                         "entriesWithPrice":sum(v.get("entryPrice") is not None for _,v in trades),
