@@ -62,5 +62,13 @@ def simulate_long(bars: Sequence[Bar], *, stop_pct: float,
             favorable = max(favorable, move)
             return Execution(status, entry, price, i, move,
                              move - round_trip_cost_pct, adverse, favorable)
+    if max_bars is not None and len(window) == max_bars:
+        # The holding horizon has genuinely elapsed: realize the last close.
+        price = window[-1].close
+        move = (price / entry - 1) * 100
+        adverse = min(adverse, move)
+        favorable = max(favorable, move)
+        return Execution("TIME_EXIT", entry, price, len(window)-1, move,
+                         move - round_trip_cost_pct, adverse, favorable)
     return Execution("OPEN_CENSORED", entry, None, None, None, None,
                      adverse, favorable)
