@@ -12,7 +12,7 @@ import json
 import math
 from collections import Counter
 from pathlib import Path
-from positional_rsi import evaluate, LEGACY_ENGINES, RESEARCH_ENGINES, RSI35_ENGINES
+from positional_rsi import evaluate, LEGACY_ENGINES, RESEARCH_ENGINES, RSI35_ENGINES, TRIPLE_RS_ENGINES
 from positional_trade_ledger import track
 from positional_benchmark import annotate_horizon
 from positional_review import validate_stock
@@ -117,7 +117,7 @@ def replay(bundle,start,end,asof,engines=ENGINES):
             # belong to the historical trade comparison.
             if i+1>=len(sessions) or sessions[i+1]>asof:
                 continue
-            result=evaluate(stock,history[:cursor],sessions,bundle["indices"],validate_stock(review,d),d,bundle.get("futures",{}),include_rsi35=bool(set(engines)&set(RSI35_ENGINES)))
+            result=evaluate(stock,history[:cursor],sessions,bundle["indices"],validate_stock(review,d),d,bundle.get("futures",{}),include_rsi35=bool(set(engines)&(set(RSI35_ENGINES)|{TRIPLE_RS_ENGINES[1]})))
             status=result["status"]
             coverage[sym,d]={"status":status,"reasons":result.get("reasons",[])}
             counts[status]+=1
