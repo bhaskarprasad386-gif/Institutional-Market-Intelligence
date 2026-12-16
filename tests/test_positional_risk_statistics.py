@@ -3,7 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "nse"))
-from fresh_positional_backtest import wilson_lower_pct, summarize, cohort_independence
+from fresh_positional_backtest import wilson_lower_pct, summarize, cohort_independence, research_readiness
 from positional_rsi import TRIPLE_RS_ENGINES
 from replay_positional_parity import key
 
@@ -19,6 +19,16 @@ class PositionalRiskStatisticsTests(unittest.TestCase):
         self.assertEqual(counts["uniqueStockEvents"],2)
         self.assertEqual(counts["overlappingEngineRows"],2)
         self.assertEqual(counts["uniqueSymbols"],2)
+
+    def test_research_readiness_blocks_tiny_or_unreviewed_samples(self):
+        baseline={"decidedSampleSize":8,"matureCoveragePct":100,"review":0,"matureReview":0}
+        self.assertEqual(research_readiness(baseline)["status"],"INSUFFICIENT_EVIDENCE")
+        self.assertIn("INSUFFICIENT_DECIDED_SAMPLE",research_readiness(baseline)["reasons"])
+        ready={**baseline,"decidedSampleSize":35}
+        self.assertEqual(research_readiness(ready)["status"],"RESEARCH_SAMPLE_READY")
+        self.assertIs(research_readiness(ready)["activationAuthorized"],False)
+        self.assertIn("UNRESOLVED_REVIEW",research_readiness({**ready,"review":1})["reasons"])
+        self.assertIn("INSUFFICIENT_MATURE_COVERAGE",research_readiness({**ready,"matureCoveragePct":50})["reasons"])
 
     def test_zero_or_invalid_sample_is_unknown(self):
         self.assertIsNone(wilson_lower_pct(0, 0))
