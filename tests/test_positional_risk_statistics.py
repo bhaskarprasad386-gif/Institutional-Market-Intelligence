@@ -3,11 +3,23 @@ import sys
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "nse"))
-from fresh_positional_backtest import wilson_lower_pct, summarize
+from fresh_positional_backtest import wilson_lower_pct, summarize, cohort_independence
 from positional_rsi import TRIPLE_RS_ENGINES
 from replay_positional_parity import key
 
 class PositionalRiskStatisticsTests(unittest.TestCase):
+    def test_engine_overlap_is_not_independent_trade_count(self):
+        d="2026-01-02"
+        observed={key("RSI30_RS20","A",d,d,30):{},
+                  key("RSI30_RS5_RS20","A",d,d,30):{},
+                  key("RSI35_RS20","A",d,d,35):{},
+                  key("RSI30_RS20","B",d,d,30):{}}
+        counts=cohort_independence(observed)
+        self.assertEqual(counts["engineSignalRows"],4)
+        self.assertEqual(counts["uniqueStockEvents"],2)
+        self.assertEqual(counts["overlappingEngineRows"],2)
+        self.assertEqual(counts["uniqueSymbols"],2)
+
     def test_zero_or_invalid_sample_is_unknown(self):
         self.assertIsNone(wilson_lower_pct(0, 0))
         self.assertIsNone(wilson_lower_pct(2, 1))
