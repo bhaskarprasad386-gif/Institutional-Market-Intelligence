@@ -31,6 +31,19 @@ def cohort_independence(observed):
             "uniqueSymbols":len(symbols),"uniqueConfirmationDates":len(dates),
             "overlappingEngineRows":len(observed)-len(keys)}
 
+def research_readiness(target, *, min_decided=30, min_mature_coverage=80):
+    """Report-only gate; never authorizes orders or claims predictive accuracy."""
+    reasons=[]
+    if target["decidedSampleSize"]<min_decided:
+        reasons.append("INSUFFICIENT_DECIDED_SAMPLE")
+    if target["matureCoveragePct"] is None or target["matureCoveragePct"]<min_mature_coverage:
+        reasons.append("INSUFFICIENT_MATURE_COVERAGE")
+    if target["review"] or target["matureReview"]:
+        reasons.append("UNRESOLVED_REVIEW")
+    return {"status":"RESEARCH_SAMPLE_READY" if not reasons else "INSUFFICIENT_EVIDENCE",
+            "reasons":reasons,"activationAuthorized":False,
+            "minDecidedSample":min_decided,"minMatureCoveragePct":min_mature_coverage}
+
 def summarize(observed,asof):
     result={}
     for engine in ENGINES:
@@ -80,6 +93,8 @@ def summarize(observed,asof):
                             "failedTargetLossAtDeadline":loss_at_exit,"failedTargetReturnsObserved":len(failed_returns),
                             "failedTargetMedianReturnPct":statistics.median(failed_returns) if failed_returns else None,
                             "failedTargetLaterCostTouch":failed_recovery,"failedTargetCostTouchUnknown":failed_recovery_unknown}
+            for target in targets.values():
+                target["researchReadiness"]=research_readiness(target)
             horizons[horizon]=targets
         result[engine]={"signals":len(trades),"distinctStocks":len({k[1] for k,_ in trades}),
                         "entriesWithPrice":sum(v.get("entryPrice") is not None for _,v in trades),
