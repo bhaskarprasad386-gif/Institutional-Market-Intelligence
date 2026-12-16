@@ -21,29 +21,29 @@ class PositionalRiskStatisticsTests(unittest.TestCase):
         self.assertEqual(counts["uniqueSymbols"],2)
 
     def test_research_readiness_blocks_tiny_or_unreviewed_samples(self):
-        baseline={"decidedSampleSize":8,"matureCoveragePct":100,"matureDecidedCoveragePct":100,"distinctStocks":12,"distinctConfirmationDates":12,"review":0,"matureReview":0}
+        baseline={"matureDecidedEvents":8,"matureCoveragePct":100,"matureEventCoveragePct":100,"distinctStocks":12,"distinctConfirmationDates":12,"review":0,"matureReview":0}
         self.assertEqual(research_readiness(baseline)["status"],"INSUFFICIENT_EVIDENCE")
         self.assertIn("INSUFFICIENT_DECIDED_SAMPLE",research_readiness(baseline)["reasons"])
-        ready={**baseline,"decidedSampleSize":35}
+        ready={**baseline,"matureDecidedEvents":35}
         self.assertEqual(research_readiness(ready)["status"],"RESEARCH_SAMPLE_READY")
         self.assertIs(research_readiness(ready)["activationAuthorized"],False)
         self.assertIn("UNRESOLVED_REVIEW",research_readiness({**ready,"review":1})["reasons"])
-        self.assertIn("INSUFFICIENT_MATURE_COVERAGE",research_readiness({**ready,"matureDecidedCoveragePct":50})["reasons"])
+        self.assertIn("INSUFFICIENT_MATURE_COVERAGE",research_readiness({**ready,"matureEventCoveragePct":50})["reasons"])
 
     def test_matured_reviews_do_not_satisfy_readiness(self):
-        metrics={"decidedSampleSize":40,"matureCoveragePct":100,
-                 "matureDecidedCoveragePct":20,"review":0,"matureReview":0}
+        metrics={"matureDecidedEvents":40,"matureCoveragePct":100,
+                 "matureEventCoveragePct":20,"review":0,"matureReview":0}
         self.assertIn("INSUFFICIENT_MATURE_COVERAGE",research_readiness(metrics)["reasons"])
 
     def test_repeated_trades_in_one_stock_do_not_pass_diversity_gate(self):
-        metrics={"decidedSampleSize":80,"matureCoveragePct":100,
-                 "matureDecidedCoveragePct":100,"distinctStocks":1,"distinctConfirmationDates":12,
+        metrics={"matureDecidedEvents":80,"matureCoveragePct":100,
+                 "matureEventCoveragePct":100,"distinctStocks":1,"distinctConfirmationDates":12,
                  "review":0,"matureReview":0}
         self.assertIn("INSUFFICIENT_STOCK_DIVERSITY",research_readiness(metrics)["reasons"])
         self.assertEqual(research_readiness({**metrics,"distinctStocks":10})["status"],"RESEARCH_SAMPLE_READY")
 
     def test_single_market_day_does_not_pass_temporal_diversity(self):
-        metrics={"decidedSampleSize":80,"matureDecidedCoveragePct":100,
+        metrics={"matureDecidedEvents":80,"matureEventCoveragePct":100,
                  "distinctStocks":30,"distinctConfirmationDates":1,
                  "review":0,"matureReview":0}
         self.assertIn("INSUFFICIENT_TEMPORAL_DIVERSITY",research_readiness(metrics)["reasons"])

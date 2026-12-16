@@ -24,19 +24,22 @@ def wilson_lower_pct(wins, total, z=1.96):
 
 def cohort_independence(observed):
     """Count unique underlying stock/confirmation events, not engine duplicates."""
-    keys={k[1:4] for k in observed}
+    keys={(k[1], k[3]) for k in observed}
+    signals={k[1:4] for k in observed}
     symbols={k[1] for k in observed}
     dates={k[3] for k in observed}
     return {"engineSignalRows":len(observed),"uniqueStockEvents":len(keys),
-            "uniqueSymbols":len(symbols),"uniqueConfirmationDates":len(dates),
+            "uniqueSignalEvents":len(signals),"uniqueSymbols":len(symbols),"uniqueConfirmationDates":len(dates),
             "overlappingEngineRows":len(observed)-len(keys)}
 
 def research_readiness(target, *, min_decided=30, min_mature_coverage=80, min_unique_stocks=10, min_confirmation_dates=10):
     """Report-only gate; never authorizes orders or claims predictive accuracy."""
     reasons=[]
-    if target["decidedSampleSize"]<min_decided:
+    events = target["matureDecidedEvents"]
+    if events < min_decided:
         reasons.append("INSUFFICIENT_DECIDED_SAMPLE")
-    if target["matureDecidedCoveragePct"] is None or target["matureDecidedCoveragePct"]<min_mature_coverage:
+    coverage = target["matureEventCoveragePct"]
+    if coverage is None or coverage < min_mature_coverage:
         reasons.append("INSUFFICIENT_MATURE_COVERAGE")
     if target.get("distinctStocks",0)<min_unique_stocks:
         reasons.append("INSUFFICIENT_STOCK_DIVERSITY")
@@ -46,6 +49,9 @@ def research_readiness(target, *, min_decided=30, min_mature_coverage=80, min_un
         reasons.append("UNRESOLVED_REVIEW")
     return {"status":"RESEARCH_SAMPLE_READY" if not reasons else "INSUFFICIENT_EVIDENCE",
             "reasons":reasons,"activationAuthorized":False,
+            "matureDecidedEvents":events,"matureEventCoveragePct":coverage,
+            "distinctStocks":target.get("distinctStocks",0),
+            "distinctConfirmationDates":target.get("distinctConfirmationDates",0),
             "minDecidedSample":min_decided,"minMatureDecidedCoveragePct":min_mature_coverage,
             "minUniqueStocks":min_unique_stocks,"minConfirmationDates":min_confirmation_dates}
 
@@ -63,18 +69,22 @@ def summarize(observed,asof):
     result={}
     for engine in ENGINES:
         trades=[(k,v) for k,v in observed.items() if k[0]==engine]
+        events = {(k[1], k[3]) for k, _ in trades}
         horizons={}
         for horizon in ("sixMonths","oneYear"):
             targets={}
             for n in ("10","20","30"):
                 counts=Counter(); mature=Counter(); durations=[]; returns=[]; excess=[]; loss_at_exit=0; failed_returns=[]; failed_recovery=0; failed_recovery_unknown=0
-                for _,v in trades:
+                mature_events = set()
+                for k,v in trades:
                     h=v.get(horizon)
                     status=(h or {}).get("targets",{}).get(n,{}).get("status")
                     category={"HIT":"WIN","NOT_HIT":"FAIL","PENDING":"PENDING"}.get(status,"REVIEW")
                     counts[category]+=1
                     if h and h.get("deadline") and h["deadline"]<=asof:
                         mature[category]+=1
+                        if category in ("WIN", "FAIL"):
+                            mature_events.add((k[1], k[3]))
                     if category=="WIN":
                         durations.append(h["targets"][n]["calendarDays"])
                     if h and category in ("WIN","FAIL"):
@@ -97,6 +107,11 @@ def summarize(observed,asof):
                             "decidedWilson95LowerPct":wilson_lower_pct(counts["WIN"],decided),
                             "decidedSampleSize":decided,
                             "matureSampleSize":mature_decided,
+                            "matureWilson95LowerPct":wilson_lower_pct(mature["WIN"], mature_decided),
+                            "matureDecidedEvents":len(mature_events),
+                            "matureEventCoveragePct":100*len(mature_events)/len(events) if events else None,
+                            "distinctStocks":len({symbol for symbol, _ in mature_events}),
+                            "distinctConfirmationDates":len({date for _, date in mature_events}),
                             "matureCoveragePct":100*sum(mature.values())/len(trades) if trades else None,
                             "matureDecidedCoveragePct":100*mature_decided/len(trades) if trades else None,
                             "allSignalHitPct":100*counts["WIN"]/len(trades) if trades else None,
@@ -109,9 +124,7 @@ def summarize(observed,asof):
                             "failedTargetLossAtDeadline":loss_at_exit,"failedTargetReturnsObserved":len(failed_returns),
                             "failedTargetMedianReturnPct":statistics.median(failed_returns) if failed_returns else None,
                             "failedTargetLaterCostTouch":failed_recovery,"failedTargetCostTouchUnknown":failed_recovery_unknown}
-            for target in targets.values():
-                target["researchReadiness"]=research_readiness({**target,"distinctStocks":len({k[1] for k,_ in trades}),
-                    "distinctConfirmationDates":len({k[3] for k,_ in trades})})
+                targets[n]["researchReadiness"] = research_readiness(targets[n])
             horizons[horizon]=targets
         result[engine]={"signals":len(trades),"distinctStocks":len({k[1] for k,_ in trades}),
                         "entriesWithPrice":sum(v.get("entryPrice") is not None for _,v in trades),
