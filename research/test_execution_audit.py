@@ -14,6 +14,15 @@ class ExecutionAuditTests(unittest.TestCase):
     def test_costs(self):
         t = simulate_long([Bar(100, 111, 99, 110)], stop_pct=10, target_pct=10, round_trip_cost_pct=1)
         self.assertAlmostEqual(t.net_pct, 9)
+    def test_time_exit_at_full_horizon(self):
+        t = simulate_long([Bar(100, 102, 98, 101), Bar(101, 103, 100, 102)],
+                          stop_pct=10, target_pct=20, max_bars=2, round_trip_cost_pct=0.5)
+        self.assertEqual((t.status, t.exit_bar, t.exit_price), ("TIME_EXIT", 1, 102))
+        self.assertAlmostEqual(t.net_pct, 1.5)
+    def test_incomplete_horizon_remains_censored(self):
+        t = simulate_long([Bar(100, 102, 98, 101)],
+                          stop_pct=10, target_pct=20, max_bars=2)
+        self.assertEqual(t.status, "OPEN_CENSORED")
     def test_unresolved(self):
         t = simulate_long([Bar(100, 102, 98, 101)], stop_pct=10, target_pct=20)
         self.assertEqual(t.status, "OPEN_CENSORED")
