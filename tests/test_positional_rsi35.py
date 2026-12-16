@@ -10,8 +10,8 @@ from fresh_positional_backtest import compare_threshold_families,summarize
 class Rsi35Tests(unittest.TestCase):
     def test_separate_crossing_and_exact_boundary(self):
         rs={"5":1,"20":1,"60":1}
-        self.assertEqual([n for n,_ in weekly_engine_matches(36,34,rs)],list(RSI35_ENGINES[:4]))
-        self.assertEqual([n for n,_ in weekly_engine_matches(34,29,rs)],list(LEGACY_ENGINES[:4]))
+        self.assertEqual([n for n,_ in weekly_engine_matches(36,34,rs)],list(RSI35_ENGINES[:4])+["RSI35_RS5_RS20_RS60"])
+        self.assertEqual([n for n,_ in weekly_engine_matches(34,29,rs)],list(LEGACY_ENGINES[:4])+["RSI30_RS5_RS20_RS60"])
         self.assertEqual(weekly_engine_matches(35,35,rs),[])
         self.assertEqual(weekly_engine_matches(34,33,rs),[])
         self.assertEqual(weekly_engine_matches(34,36,rs),[])
@@ -35,7 +35,7 @@ class Rsi35Tests(unittest.TestCase):
         self.assertEqual(register(prev,{"marketDate":d,"rows":[row]}),{})
     def test_legacy_parity_scope_unchanged(self):
         self.assertEqual(ENGINES,LEGACY_ENGINES)
-        self.assertEqual(len(RESEARCH_ENGINES),10)
+        self.assertEqual(len(RESEARCH_ENGINES),12)
         self.assertEqual(set(summarize({},"2026-12-11")),set(RESEARCH_ENGINES))
     def test_comparison_overlap(self):
         old,new=LEGACY_ENGINES[1],RSI35_ENGINES[1]
