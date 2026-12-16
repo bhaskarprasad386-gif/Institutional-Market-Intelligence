@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import statistics
 from collections import Counter
 from pathlib import Path
@@ -10,6 +11,16 @@ from replay_positional_parity import replay,iso
 from positional_rsi import RESEARCH_ENGINES, LEGACY_ENGINES, RSI35_ENGINES, TRIPLE_RS_ENGINES
 ENGINES=RESEARCH_ENGINES
 from fetch_positional_indices import atomic
+
+def wilson_lower_pct(wins, total, z=1.96):
+    """Conservative 95% binomial lower bound; descriptive, not predictive."""
+    if not isinstance(wins,int) or not isinstance(total,int) or total<=0 or wins<0 or wins>total:
+        return None
+    p=wins/total
+    z2=z*z
+    center=p+z2/(2*total)
+    margin=z*math.sqrt(p*(1-p)/total+z2/(4*total*total))
+    return 100*(center-margin)/(1+z2/total)
 
 def summarize(observed,asof):
     result={}
@@ -46,6 +57,10 @@ def summarize(observed,asof):
                 mature_decided=mature["WIN"]+mature["FAIL"]
                 targets[n]={"win":counts["WIN"],"fail":counts["FAIL"],"pending":counts["PENDING"],"review":counts["REVIEW"],
                             "decidedAccuracyPct":100*counts["WIN"]/decided if decided else None,
+                            "decidedWilson95LowerPct":wilson_lower_pct(counts["WIN"],decided),
+                            "decidedSampleSize":decided,
+                            "matureSampleSize":mature_decided,
+                            "matureCoveragePct":100*sum(mature.values())/len(trades) if trades else None,
                             "allSignalHitPct":100*counts["WIN"]/len(trades) if trades else None,
                             "matureWin":mature["WIN"],"matureFail":mature["FAIL"],"matureReview":mature["REVIEW"],
                             "matureAccuracyPct":100*mature["WIN"]/mature_decided if mature_decided else None,
@@ -120,6 +135,7 @@ def main():
             "inputCoverage":bundle.get("coverage"),"strategies":summarize(obs,a.asof),"thresholdComparison":compare_threshold_families(obs,a.asof),"tripleRSComparison":compare_triple_rs(obs,a.asof),"rows":rows,
             "limitations":["fixed universe; overlapping signals across engines are not independent trades",
                            "gross price return; no costs/dividends","missing data and reviews excluded from decided accuracy",
+                           "Wilson 95% lower bound describes sample uncertainty; not an out-of-sample win probability",
                            "not an independently verified historical membership or production parity result"]}
     atomic(a.output,output)
     print(json.dumps(output["strategies"],indent=2))
