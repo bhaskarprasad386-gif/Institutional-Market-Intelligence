@@ -7,7 +7,7 @@ import statistics
 from collections import Counter
 from pathlib import Path
 from replay_positional_parity import replay,iso
-from positional_rsi import RESEARCH_ENGINES, LEGACY_ENGINES, RSI35_ENGINES
+from positional_rsi import RESEARCH_ENGINES, LEGACY_ENGINES, RSI35_ENGINES, TRIPLE_RS_ENGINES
 ENGINES=RESEARCH_ENGINES
 from fetch_positional_indices import atomic
 
@@ -80,6 +80,22 @@ def compare_threshold_families(observed,asof):
                             "comparisonType":"MIXED_40_30_25_VS_35" if old==LEGACY_ENGINES[-1] else "LIKE_FOR_LIKE"})
     return comparisons
 
+def compare_triple_rs(observed, asof):
+    """Separate new triple-RS research from legacy parity; count overlapping signals once per cohort."""
+    old, new = TRIPLE_RS_ENGINES
+    a = {k[1:4] for k in observed if k[0] == old}
+    b = {k[1:4] for k in observed if k[0] == new}
+    groups = {"shared": a & b, "rsi30Only": a - b, "rsi35Only": b - a}
+    cohorts = {}
+    for label, keys in groups.items():
+        subset = {k: v for k, v in observed.items() if k[0] in (old, new) and k[1:4] in keys}
+        summary = summarize(subset, asof)
+        cohorts[label] = {old: summary[old], new: summary[new]}
+    return {"rsi30": old, "rsi35": new, "scope": "EXPERIMENTAL_NOT_LEGACY_PARITY",
+            "rsi30Signals": len(a), "rsi35Signals": len(b),
+            "overlapBySymbolSignalConfirmation": {k: len(v) for k, v in groups.items()},
+            "cohorts": cohorts}
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--bundle",required=True,type=Path)
@@ -101,7 +117,7 @@ def main():
     output={"status":"UNCERTIFIED_RESEARCH","activationAuthorized":False,"ordersEnabled":False,
             "from":a.start,"through":a.through,"asof":a.asof,"universeMode":bundle["universeMode"],
             "bundleSha256":hashlib.sha256(raw).hexdigest(),"coverage":counts,"coverageReasons":dict(reasons),
-            "inputCoverage":bundle.get("coverage"),"strategies":summarize(obs,a.asof),"thresholdComparison":compare_threshold_families(obs,a.asof),"rows":rows,
+            "inputCoverage":bundle.get("coverage"),"strategies":summarize(obs,a.asof),"thresholdComparison":compare_threshold_families(obs,a.asof),"tripleRSComparison":compare_triple_rs(obs,a.asof),"rows":rows,
             "limitations":["fixed universe; overlapping signals across engines are not independent trades",
                            "gross price return; no costs/dividends","missing data and reviews excluded from decided accuracy",
                            "not an independently verified historical membership or production parity result"]}
