@@ -43,7 +43,7 @@ class VerifiedBacktestTests(unittest.TestCase):
         x=self.run_case()
         self.assertIn("STOCK_HASH_MISMATCH",x["errors"])
     def test_missing_benchmark_session_blocks(self):
-        self.bench.write_text("date,close\\n2026-01-02,20000\\n")
+        self.bench.write_text("date,close\n2026-01-02,20000\n")
         self.doc["benchmark"]["sha256"]=hashlib.sha256(self.bench.read_bytes()).hexdigest()
         x=self.run_case()
         self.assertEqual(x["stage"],"DATA_QUALITY")
