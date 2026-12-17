@@ -15,19 +15,20 @@ function EodScreen({snapshot}:{snapshot:Snapshot}){
   const [limit,setLimit]=useState(100);
   const [query,setQuery]=useState("");
   const source=snapshot.eodScreen??[];
+  const bySymbol=new Map(snapshot.rows.map(r=>[r.symbol,r]));
   const rows=source.filter(r=>r.symbol.includes(query.trim().toUpperCase()) &&
     (limit===100 || (r[period]??Infinity)<=limit))
     .sort((a,b)=>((a[period]??Infinity)-(b[period]??Infinity))||a.symbol.localeCompare(b.symbol));
   return <>
     <h3>NIFTY 50 · End of day · {snapshot.marketDate}</h3>
-    <p className="muted">Scheduled weekdays at 7:45 pm IST. The date above is the latest published session. Weekly RSI includes the current week. Unadjusted prices can distort RSI after splits or bonuses. This screen shows levels only.</p>
+    <p className="muted">Scheduled weekdays at 7:45 pm IST. The date above is the latest published session. Weekly RSI includes the current week. Unadjusted prices can distort RSI after splits or bonuses. RS5/RS20 compare sector index growth against NIFTY 50 over 5/20 trading sessions. Missing verified index data shows —, never zero. Values update with each published EOD snapshot.</p>
     <label>Stock <input type="search" placeholder="Search symbol" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     <label>RSI period <select value={period} onChange={e=>setPeriod(e.target.value==="rsiDaily14"?"rsiDaily14":"rsiWeekly14")}><option value="rsiWeekly14">Weekly</option><option value="rsiDaily14">Daily</option></select></label>
     <label>Level <select value={limit} onChange={e=>setLimit(Number(e.target.value))}><option value={100}>All levels</option><option value={30}>RSI ≤ 30</option><option value={35}>RSI ≤ 35</option></select></label>
     <p role="status">{rows.length} shown · {source.length} of {snapshot.rows.length} stocks with session prices</p>
     {rows.length>0 && <div className="table-wrap"><table>
-      <thead><tr><th>Stock</th><th>Close ₹</th><th>Change %</th><th>Daily RSI</th><th>Weekly RSI so far</th><th>Delivery %</th></tr></thead>
-      <tbody>{rows.map(r=><tr key={r.symbol}><td>{r.symbol}</td><td>{fmt(r.close)}</td><td>{fmt(r.dailyChangePct)}</td><td>{fmt(r.rsiDaily14)}</td><td>{fmt(r.rsiWeekly14)}</td><td>{fmt(r.deliveryPct)}</td></tr>)}</tbody>
+      <thead><tr><th>Stock</th><th>Close ₹</th><th>Change %</th><th>Daily RSI</th><th>Weekly RSI so far</th><th>RS5 vs NIFTY 50 %</th><th>RS20 vs NIFTY 50 %</th><th>Delivery %</th></tr></thead>
+      <tbody>{rows.map(r=><tr key={r.symbol}><td>{r.symbol}</td><td>{fmt(r.close)}</td><td>{fmt(r.dailyChangePct)}</td><td>{fmt(r.rsiDaily14)}</td><td>{fmt(r.rsiWeekly14)}</td><td>{fmt(bySymbol.get(r.symbol)?.rs?.["5"])}</td><td>{fmt(bySymbol.get(r.symbol)?.rs?.["20"])}</td><td>{fmt(r.deliveryPct)}</td></tr>)}</tbody>
     </table></div>}
   </>;
 }
