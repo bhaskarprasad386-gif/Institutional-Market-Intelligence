@@ -1,1 +1,1 @@
-{"marketDate":"2026-12-29","expectedCashSessions":100,"available":96,"missing":["2026-08-05","2026-08-04","2026-08-03","2026-07-31"],"fetchErrors":{},"status":"PARTIAL","generatedAt":"2026-12-29T21:13:06.856024+00:00"}
+{"marketDate":"2026-12-29","expectedCashSessions":100,"available":100,"missing":[],"fetchErrors":{},"status":"COMPLETE","generatedAt":"2026-12-29T22:12:06.760047+00:00"}
